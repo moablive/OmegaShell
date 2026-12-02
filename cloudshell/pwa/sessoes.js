@@ -380,7 +380,7 @@
     tag('div', 'rod', M.rod, w);
     // Versão e recarga forçada (20/11/2026, pedido do dono: todo PWA com o botão de recarregar e a versão à vista).
     // O app instalado não tem o botão de recarregar do navegador. A versão entra no build (Dockerfile troca a marca).
-    var ver = tag('button', 'ver', '↻ Reload forçado · v' + VERSAO, w); ver.type = 'button'; ver.tabIndex = -1;
+    var ver = tag('button', 'ver', '↻ Reload · v' + VERSAO, w); ver.type = 'button'; ver.tabIndex = -1;
     ver.title = 'OmegaShell v' + VERSAO + ' — clique para recarregar à força';
     ver.addEventListener('click', recarrega);
     tag('div', 'num', null, w).id = 'css-num';
