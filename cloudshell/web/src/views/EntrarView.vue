@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import GoogleAuthAviso from '@/components/GoogleAuthAviso.vue';
 import TwoFactorEnroll from '@/components/TwoFactorEnroll.vue';
 import { NOME_NO_HUB, abrirTerminal, concluirEntradaPeloCofre, hub, irAoCofreParaEntrar, recusa, traduzir } from '@/sessao';
@@ -18,6 +18,17 @@ const challengeToken = ref<string | null>(null);
 const enrolarToken = ref<string | null>(null);
 const codigo = ref('');
 const usarBackup = ref(false);
+
+// Segundo fator por e-mail (27/11/2026): o hub põe `met: 'email'` no desafio quando o código foi enviado ao
+// e-mail da conta (conta sem app). Só escolhe o texto; quem confere o código é o hub.
+const porEmail = computed(() => {
+  try {
+    const p = (challengeToken.value ?? '').split('.')[1] ?? '';
+    return JSON.parse(atob(p.replace(/-/g, '+').replace(/_/g, '/'))).met === 'email';
+  } catch {
+    return false;
+  }
+});
 
 onMounted(async () => {
   // Volta do cofre do LoginHUB: a assinatura veio no `#` e vira sessão antes de qualquer outra coisa.
@@ -111,9 +122,13 @@ async function enrolado() {
 
     <form v-else-if="challengeToken" @submit.prevent="segundoFator">
       <p class="nota">
-        {{ usarBackup ? 'Digite um dos códigos de recuperação que você guardou.' : 'Verificação em duas etapas' }}
+        {{
+          porEmail
+            ? 'Enviamos um código de 6 dígitos para o seu e-mail. Ele vale por 5 minutos.'
+            : usarBackup ? 'Digite um dos códigos de recuperação que você guardou.' : 'Verificação em duas etapas'
+        }}
       </p>
-      <GoogleAuthAviso v-if="!usarBackup" modo="codigo" :emissor="NOME_NO_HUB" />
+      <GoogleAuthAviso v-if="!usarBackup && !porEmail" modo="codigo" :emissor="NOME_NO_HUB" />
       <input
         v-model="codigo"
         class="codigo"
@@ -127,7 +142,7 @@ async function enrolado() {
       />
       <p v-if="erro" class="erro">{{ erro }}</p>
       <button type="submit" :disabled="carregando || !codigo">{{ carregando ? 'Verificando…' : 'Verificar' }}</button>
-      <button type="button" class="link" @click="usarBackup = !usarBackup; codigo = ''; erro = null">
+      <button v-if="!porEmail" type="button" class="link" @click="usarBackup = !usarBackup; codigo = ''; erro = null">
         {{ usarBackup ? 'Usar o aplicativo autenticador' : 'Perdi o acesso ao autenticador' }}
       </button>
     </form>

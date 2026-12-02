@@ -31,7 +31,7 @@ async function salvar() {
     const r = await hub.setupPassword(token.value, senha.value);
     if (r.status === 'enrolar') { enrolarToken.value = r.setupToken; return; }
     if (r.status === 'desafio') {
-      aviso.value = 'Senha definida. Entre novamente e confirme o código do Google Authenticator.';
+      aviso.value = 'Senha definida. Entre novamente com seu e-mail e senha.';
       setTimeout(() => router.replace('/entrar'), 2500);
       return;
     }
