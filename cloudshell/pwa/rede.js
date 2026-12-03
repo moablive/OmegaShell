@@ -16,6 +16,13 @@
 (function () {
   'use strict';
 
+  // Sem aviso do navegador na recarga (03/12/2026, pedido do dono: "ao trocar de rede pediu para confirmar e continuar,
+  // isso foi errado, só o efeito visual"): o ttyd registra um beforeunload ("Sair do site?") que o Chrome mostra como
+  // diálogo no location.reload() da reconexão. Este ouvinte, em captura e registrado antes de tudo, corta o do ttyd:
+  // a recarga automática nunca pede clique. As sessões tmux seguem no servidor; nada se perde ao recarregar.
+  window.addEventListener('beforeunload', function (e) { e.stopImmediatePropagation(); }, true);
+  window.onbeforeunload = null;
+
   var MORTA_MS = 12000;        // sem nenhuma escrita por este tempo, com a aba à vista = conexão morta
   var VOLTA_MS = 30000;        // aba escondida por mais que isso: confere ao voltar
   var t = null, ultimo = Date.now(), escondida = 0, tentando = false, espera = 2000, timer = null, faixa = null;
