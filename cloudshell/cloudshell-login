@@ -15,10 +15,10 @@ if ! [[ $conta_hub =~ ^[0-9]{1,12}$ ]]; then
   exit 1
 fi
 
-# Divisão da tela: $2 = id do painel (0 = a página principal) e $3 = nº da janela tmux que o painel abre (0 = a atual).
+# Divisão da tela: $2 = id do painel (0 = a página principal) e $3 = nº da janela tmux que o painel abre (0 = a atual; n = aba nova de terminal; s = nova sessão pelo omega).
 painel=${2:-0}; aba=${3:-0}
 [[ $painel =~ ^[a-z0-9]{1,8}$ ]] || painel=0
-[[ $aba =~ ^[0-9]{1,6}$ ]] || aba=0
+[[ $aba =~ ^([0-9]{1,6}|n|s)$ ]] || aba=0
 
 # Trilha no log do container.
 echo "$(date -Iseconds) cloudshell-login: conta_hub=${conta_hub} ssh awlsrv@awlsrv (tmux cs-${conta_hub})" > /proc/1/fd/1 2>/dev/null || true

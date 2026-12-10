@@ -14,7 +14,7 @@ set -euo pipefail
 # SSH_ORIGINAL_COMMAND = "<conta>" ou, num painel da divisão da tela, "<conta> <painel> <nº da janela>".
 read -r conta painel aba extra <<<"${SSH_ORIGINAL_COMMAND:-}" || true
 painel=${painel:-0}; aba=${aba:-0}
-if [[ -n ${extra:-} || ! $painel =~ ^[a-z0-9]{1,8}$ || ! $aba =~ ^[0-9]{1,6}$ ]]; then conta=; fi
+if [[ -n ${extra:-} || ! $painel =~ ^[a-z0-9]{1,8}$ || ! $aba =~ ^([0-9]{1,6}|n|s)$ ]]; then conta=; fi
 origem=${SSH_CONNECTION:-}; origem=${origem%% *}
 if ! [[ $conta =~ ^[0-9]{1,12}$ ]]; then
   logger -t cloudshell "recusado: id de conta inválido '$(printf '%s' "$conta" | tr -cd '[:alnum:]_-' | cut -c1-20)' de ${origem:--}" || true
@@ -57,7 +57,16 @@ if [ "$painel" != 0 ]; then
   done < <("${tmux_cs[@]}" list-sessions -F '#{session_name} #{session_attached}' 2>/dev/null || true)
   "${tmux_cs[@]}" has-session -t "=$filha" 2>/dev/null ||
     "${tmux_cs[@]}" new-session -d -t "=$sessao" -s "$filha"
-  [ "$aba" = 0 ] || "${tmux_cs[@]}" select-window -t "=$filha:@$aba" 2>/dev/null || true
+  # aba = nº da janela (abre ela), n = aba nova de terminal, s = nova sessão (o mesmo "omega nova" do ☰). A janela nova
+  # leva o id do painel no nome (n) para uma reconexão do mesmo painel não abrir outra.
+  case $aba in
+    0) ;;
+    n) "${tmux_cs[@]}" list-windows -t "=$filha" -F '#{window_name}' 2>/dev/null | grep -qx "awlsrv-term-$painel" ||
+         "${tmux_cs[@]}" new-window -t "=$filha:" -n "awlsrv-term-$painel" 2>/dev/null || true ;;
+    s) "${tmux_cs[@]}" list-windows -t "=$filha" -F '#{window_name}' 2>/dev/null | grep -qx 'nova-sessao' ||
+         "${tmux_cs[@]}" new-window -t "=$filha:" -n nova-sessao -e OMEGA_ABAS=1 /usr/local/bin/omega nova 2>/dev/null || true ;;
+    *) "${tmux_cs[@]}" select-window -t "=$filha:@$aba" 2>/dev/null || true ;;
+  esac
   logger -t cloudshell "conta_hub=$conta anexou o painel $filha de ${origem:--}" || true
   # Sem exec: ao sair (fechar o painel, cair o ssh) a sessão-filha é removida, desde que ninguém tenha anexado de novo
   # (reconexão com o mesmo painel). destroy-unattached não serve: numa sessão ainda sem cliente ele a destrói na hora.
