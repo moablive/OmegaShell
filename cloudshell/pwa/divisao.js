@@ -70,7 +70,8 @@
     '#cs-dp .srv img,#cs-dv .cab img{height:20px;max-width:46px;object-fit:contain;flex:none}',
     '#cs-dp .srv i,#cs-dv .cab i{font-style:normal;width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.12);display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex:none}',
     '#cs-dp label .pt{width:9px;height:9px;border-radius:50%;flex:none;background:rgba(255,255,255,.2)}',
-    '#cs-dp label .ia{flex:none;width:20px;text-align:center}',
+    '#cs-dp label .ia{flex:none;width:22px;height:22px;display:flex;align-items:center;justify-content:center}',
+    '#cs-dp label .ia svg{width:22px;height:22px}',
     '#cs-dp .jeito{display:flex;gap:6px;align-items:center;margin-bottom:12px;font-size:12px;color:rgba(242,242,247,.6)}',
     '#cs-dp .jeito button.sel{background:rgba(179,136,255,.3);border-color:rgba(179,136,255,.8)}',
     '#cs-dp .rod{display:flex;gap:8px;justify-content:flex-end}',
@@ -102,7 +103,7 @@
     ['awlsrv', 'awlsrv', 'awlsrv'], ['bf', 'srv2', 'srv2'],
     ['mac', 'mac', 'mac'], ['pdv', 'pdv-casadecarnes', 'PDV Casa de Carnes']
   ];
-  var IA = { claude: '🤖', gemini: '✨', terminal: '💻' };
+  var IA = { claude: 1, gemini: 1, terminal: 1 };   // tipos que têm logo em window.csIcone
   function servidorDe(nome) {
     for (var i = 0; i < SERVIDORES.length; i++) if (nome.indexOf(SERVIDORES[i][0] + '-') === 0) return SERVIDORES[i];
     return null;
@@ -197,7 +198,11 @@
     var rd = document.createElement('input'); rd.type = 'radio'; rd.name = 'cs-dv-aba'; rd.value = valor; rd.checked = !!marcada;
     lb.appendChild(rd);
     if (a) {
-      var ic = document.createElement('span'); ic.className = 'ia'; ic.textContent = IA[a.ia] || '▫️';
+      // Logos oficiais do Claude e do Gemini (os mesmos da tela de Sessões, expostos pelo botoes.js em window.csIcone):
+      // SVG de texto fixo do próprio script, achado pela chave; o nome vindo do tmux nunca vira HTML.
+      var ic = document.createElement('span'); ic.className = 'ia';
+      var svg = window.csIcone && Object.prototype.hasOwnProperty.call(IA, a.ia) && window.csIcone[a.ia];
+      if (svg) ic.innerHTML = svg; else ic.textContent = '▫️';
       var pt = document.createElement('span'); pt.className = 'pt'; if (a.cor) pt.style.background = a.cor;
       lb.appendChild(ic); lb.appendChild(pt);
     }

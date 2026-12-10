@@ -1095,6 +1095,7 @@
     volta.addEventListener('mousedown', function (e) { e.preventDefault(); });
     volta.addEventListener('click', function () { atalho(false); });
     document.body.insertAdjacentHTML('afterbegin', DEFS);
+    window.csIcone = ICONE;   // os mesmos SVGs (Claude, Gemini, terminal) para o seletor da divisão (divisao.js)
     document.body.appendChild(raiz); document.body.appendChild(volta);
     t.parser.registerOscHandler(7717, recebe);
     barraInicia();
