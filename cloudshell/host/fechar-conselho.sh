@@ -21,11 +21,25 @@ if [ "${1:-}" = --anexou ]; then
   exit 0
 fi
 
+# Painéis da divisão da tela (10/12/2026): a sessão-filha cs-<id>-<painel> (sessao.sh) sem ninguém anexado há mais de
+# 20 s é removida a cada saída de cliente. Quem fecha o painel cai aqui; a carência não pega a que acabou de ser criada.
+reapa_paineis() {
+  local agora_s nome anexados criada
+  agora_s=$(date +%s)
+  tmux -S "$1" list-sessions -F '#{session_name} #{session_attached} #{session_created}' 2>/dev/null |
+  while read -r nome anexados criada; do
+    [[ $nome =~ ^cs-[0-9]{1,12}-[a-z0-9]{1,8}$ ]] && [ "$anexados" = 0 ] && [ $((agora_s - criada)) -gt 20 ] &&
+      tmux -S "$1" kill-session -t "=$nome" 2>/dev/null
+  done
+  return 0
+}
+
 # --agora <socket>: a conferência depois da carência (agendada abaixo). Sem --agora: o hook, que só agenda.
 agora=0
 if [ "${1:-}" = --agora ]; then agora=1; shift; fi
 sock=${1:-}
 [ -S "$sock" ] || exit 0
+reapa_paineis "$sock"
 if [ "$agora" = 0 ]; then
   mkdir -p "$locks"
   tmux -S "$sock" list-sessions -F '#{session_name} #{session_attached}' 2>/dev/null |

@@ -50,16 +50,27 @@ logger -t cloudshell "conta_hub=$conta anexou a sessão $sessao de ${origem:--}"
 # sessão tem a sua janela atual), removida quando o painel fecha (limpa abaixo). O hook de fechar-conselho só olha cs-<id>.
 if [ "$painel" != 0 ]; then
   filha="$sessao-$painel"
+  # Varredura: sessão-filha desta conta sem cliente (quem a anexava caiu sem passar pela limpeza abaixo) é removida.
+  while read -r nome anexados; do
+    [[ $nome =~ ^$sessao-[a-z0-9]{1,8}$ && $nome != "$filha" && $anexados = 0 ]] &&
+      "${tmux_cs[@]}" kill-session -t "=$nome" 2>/dev/null
+  done < <("${tmux_cs[@]}" list-sessions -F '#{session_name} #{session_attached}' 2>/dev/null || true)
   "${tmux_cs[@]}" has-session -t "=$filha" 2>/dev/null ||
     "${tmux_cs[@]}" new-session -d -t "=$sessao" -s "$filha"
   [ "$aba" = 0 ] || "${tmux_cs[@]}" select-window -t "=$filha:@$aba" 2>/dev/null || true
   logger -t cloudshell "conta_hub=$conta anexou o painel $filha de ${origem:--}" || true
   # Sem exec: ao sair (fechar o painel, cair o ssh) a sessão-filha é removida, desde que ninguém tenha anexado de novo
   # (reconexão com o mesmo painel). destroy-unattached não serve: numa sessão ainda sem cliente ele a destrói na hora.
+  # O tmux leva um instante para ver o cliente sair, e o ssh que cai manda outro HUP a este script: a conferência roda
+  # num processo à parte (setsid), que espera até 10 s a sessão ficar sem ninguém e então a remove.
   limpa() {
-    [ "$("${tmux_cs[@]}" display-message -p -t "=$filha:" '#{session_attached}' 2>/dev/null || echo 1)" = 0 ] &&
-      "${tmux_cs[@]}" kill-session -t "=$filha" 2>/dev/null
-    return 0
+    FILHA=$filha setsid -f "$BASH" -c '
+      for _ in $(seq 20); do
+        n=$("$@" display-message -p -t "=$FILHA:" "#{session_attached}" 2>/dev/null || echo gone)
+        [ "$n" = 0 ] && { "$@" kill-session -t "=$FILHA" 2>/dev/null; break; }
+        [ "$n" = gone ] && break
+        sleep 0.5
+      done' _ "${tmux_cs[@]}" </dev/null >/dev/null 2>&1 || true
   }
   trap limpa EXIT
   trap 'exit 0' HUP TERM
