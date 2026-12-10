@@ -98,6 +98,12 @@
     '#css .nmv .p.form .ajuda code{font:12px ui-monospace,Menlo,monospace;color:#d0bcff}',
     '#css .nmv .p.form .erro{margin-top:10px;font-size:12px;color:#ff8a80;min-height:1em}',
     '#css .nmv .p.form .pre{display:flex;align-items:center;gap:10px;margin-top:8px}',
+    '#css .nmv .p.form .row b{font-size:13px;word-break:break-all}#css .nmv .p.form .rows{max-height:210px;overflow:auto;margin-top:6px}',
+    '#css .nmv .p.form .logtxt{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:rgba(0,0,0,.45);color:#d6d6e0;',
+    'font:11.5px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto}',
+    '#css .nmv .p.form .bts button{all:unset;cursor:pointer;padding:8px 14px;border-radius:12px;font-size:13px;font-weight:600;',
+    'background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12)}',
+    '#css .nmv .p.form .bts button.ok{background:rgba(179,136,255,.85);color:#1b1230;border-color:transparent}',
     '#css .nmv .p.form .lin{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:12px 14px;',
     'border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);font-size:14px}',
     '#css .nmv .p.form .lin b{display:block;font-size:13px}',
@@ -535,6 +541,71 @@
   try { audVisto = localStorage.getItem('omega-aud-visto') === '1'; } catch (e) { audVisto = false; }
   function fechaAud(manda) { if (aud) { aud.el.remove(); aud = null; if (modal) modal = null; if (manda) digita('uz\r'); } if (t) t.focus(); }
   function audItem() { return menu && menu.i && menu.i.filter(function (x) { return x.e === 'audit'; })[0]; }
+  function b64txt(b) { try { return decodeURIComponent(escape(atob(b))); } catch (e) { return ''; } }
+  function copia(txt, bt, rot) {
+    function ok() { bt.textContent = '✓ Copiado'; setTimeout(function () { bt.textContent = rot; }, 1800); }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).then(ok, function () { fallback(); }); else fallback();
+    function fallback() { var ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); ok(); } catch (e) { } ta.remove(); }
+  }
+  function capturaAud() {
+    var its = (menu && menu.i) || [];
+    its.forEach(function (x) {
+      if (x.e === 'audlog' && x.d) { var tx = b64txt(x.d); if (tx !== aud.logTxt) { aud.logTxt = tx; aud.logId = x.r; aud.logNovo = true; } }
+      if (x.e === 'audzip' && x.r) { aud.zip = { nome: x.r, b64: x.d || '' }; if (aud.gz) aud.gz.textContent = '📦 Gerar ZIP'; }
+    });
+  }
+  function pintaLista() {
+    var it = menu && menu.i && menu.i.filter(function (x) { return x.e === 'audlista'; })[0];
+    var sig = it ? it.d : '';
+    if (aud.listaSig === sig && aud.rows.firstChild) return;   // sem mudança: não redesenha (preserva a rolagem)
+    aud.listaSig = sig;
+    aud.rows.textContent = '';
+    var linhas = it && it.d ? b64txt(it.d).split('\n').filter(Boolean) : [];
+    if (!linhas.length) { tag('div', 'c', 'nenhuma execução encontrada', aud.rows); return; }
+    linhas.forEach(function (l) {
+      var c = l.split('|'), ok = c[2] === 'OK', d = new Date(+c[3] * 1000);
+      var r = tag('div', 'lin row', null, aud.rows), tx = tag('div', null, null, r);
+      tag('b', null, c[1], tx);
+      tag('span', ok ? 'ok' : 'sem', (ok ? '✓ ' : '✗ ') + c[2] + ' · ' + d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) + ' · ' + c[4] + 's' + (c[5] ? ' · ' + c[5] : ''), tx);
+      var bt = tag('button', null, '👁 Ver log', r); bt.type = 'button';
+      bt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); aud.logTxt = null; aud.verId = c[0]; aud.view.style.display = 'block'; aud.view.textContent = 'carregando…'; digita('uv' + c[0] + '\r'); });
+    });
+  }
+  function pintaVisor() {
+    if (!aud.verId) { aud.view.style.display = 'none'; return; }
+    if (aud.logTxt == null) return;
+    var vsig = aud.verId + ':' + aud.logTxt.length;
+    if (aud.visorSig === vsig && aud.view.firstChild) return;
+    aud.visorSig = vsig;
+    aud.view.textContent = '';
+    aud.view.style.display = 'block';
+    var cab = tag('div', 'bts', null, aud.view);
+    [['📋 Copiar log', function (b) { copia(aud.logTxt, b, '📋 Copiar log'); }], ['← Voltar à lista', function () { aud.verId = null; aud.logTxt = null; aud.view.style.display = 'none'; }]].forEach(function (x) {
+      var bt = tag('button', null, x[0], cab); bt.type = 'button';
+      bt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[1](bt); });
+    });
+    var pre = tag('pre', 'logtxt', aud.logTxt || '(vazio)', aud.view);
+  }
+  function pintaZip() {
+    aud.zbox.textContent = '';
+    if (!aud.zip) return;
+    tag('div', 'c', aud.zip.nome, aud.zbox);
+    var z = aud.zip;
+    if (z.b64) {
+      var d = tag('button', 'ok', '⬇ Baixar ZIP (' + Math.round(z.b64.length * 0.75 / 1024) + ' KB)', aud.zbox); d.type = 'button';
+      d.addEventListener('click', function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        try {
+          var bin = atob(z.b64), arr = new Uint8Array(bin.length), i;
+          for (i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([arr], { type: 'application/zip' }));
+          a.download = z.nome.split('/').pop(); document.body.appendChild(a); a.click(); a.remove();
+        } catch (e) { d.textContent = 'não deu para baixar: copie o caminho'; }
+      });
+    } else tag('div', 'c', 'ZIP grande demais para baixar aqui: pegue no servidor.', aud.zbox);
+    var cp = tag('button', null, '📋 Copiar caminho no servidor', aud.zbox); cp.type = 'button';
+    cp.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); copia(z.nome, cp, '📋 Copiar caminho no servidor'); });
+  }
   function pintaAuditoria() {
     if (!aud) return;
     var it = audItem(), p = aud.p, det = it && it.d ? it.d.split(';') : [], conf = it && it.r === 'sim';
@@ -545,6 +616,7 @@
     tag('b', null, conf ? 'Banco configurado' : 'Banco ainda não configurado', tx);
     tag('span', conf ? 'ok' : 'sem', conf ? (det[0] || '…') + ' · ' + (det[1] || '?') + ' execuções · última ' + (det[2] || '-') + (det[4] && det[4] !== '0' ? ' · ' + det[4] + ' na fila' : '') : 'sem banco, os scripts só ficam no histórico local', tx);
     p.insertBefore(box, aud.fim);
+    if (conf && aud.rows) { pintaLista(); pintaVisor(); pintaZip(); }
     if (conf && !aud.trocar) {
       if (document.activeElement !== aud.ret) aud.ret.value = det[3] || '90';
       aud.cfg.style.display = 'none'; aud.ajuste.style.display = 'block'; aud.salva.style.display = 'none'; aud.troca.style.display = '';
@@ -587,6 +659,17 @@
       var b2 = tag('button', null, x[0], ba); b2.type = 'button';
       b2.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[1](b2); });
     });
+    // Execuções: lista das últimas (com filtro), 👁 Ver log de cada uma e ZIP (gerar, baixar, copiar o caminho).
+    var lt = tag('label', null, 'Execuções registradas', aj), fi2 = tag('input', null, null, lt);
+    fi2.type = 'text'; fi2.placeholder = 'filtrar por nome do script (Enter)'; fi2.spellcheck = false; fi2.autocomplete = 'off'; aud.filtro = fi2;
+    fi2.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); digita('ul ' + fi2.value.trim().replace(/[^A-Za-z0-9._-]/g, '') + '\r'); } });
+    aud.rows = tag('div', 'rows', null, aj);
+    aud.view = tag('div', 'viewlog', null, aj); aud.view.style.display = 'none';
+    var lz = tag('label', null, 'ZIP do histórico: de quantos dias? (0 = tudo)', aj), zi = tag('input', null, null, lz); zi.type = 'text'; zi.inputMode = 'numeric'; zi.value = '7';
+    var bz = tag('div', 'bts', null, aj);
+    var gz = tag('button', 'ok', '📦 Gerar ZIP', bz); gz.type = 'button';
+    gz.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); var d = zi.value.trim(); if (!/^\d{1,5}$/.test(d)) return; aud.pediu = 1; aud.zip = null; digita('up' + d + '\r'); gz.textContent = '⏳ Gerando…'; });
+    aud.gz = gz; aud.zbox = tag('div', 'bts', null, aj);
     var bts = aud.fim;
     var b3 = [['canc', auto ? 'Agora não' : '✕ Fechar', function () {
         if (auto) { try { localStorage.setItem('omega-aud-visto', '1'); } catch (er) { } audVisto = true; }
@@ -759,7 +842,7 @@
     if (!menu || menu.id !== m.id) sel = 0;                        // outra tela: começa no primeiro
     menu = m;
     if (contas) pintaContas();
-    if (aud) pintaAuditoria(); else ofereceAuditoria();
+    if (aud) { capturaAud(); pintaAuditoria(); } else ofereceAuditoria();
     var n = sessoes().length;
     if (sel >= n) sel = n - 1;
     if (sel < 0 && n) sel = 0;

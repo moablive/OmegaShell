@@ -302,17 +302,54 @@ conta_login() {
 # pela janela Auditoria (uc), com retenção em dias (ur) e apagar log (ux). Nada de auditoria vai para o git.
 AUD_ABRE=''
 AUD_CONF=$OMEGA_CFG/auditoria.conf
-# Item "audit" do menu: r = sim|nao (há banco configurado); d = detalhes (banco;execuções;última;retenção;fila), só com a
-# janela aberta (ua), para o menu comum não consultar o banco a cada redesenho.
-audit_item() {
-  local est=nao k v b='' n='' u='' r='' f=''
+AUD_DET='' AUD_LISTA='' AUD_FILTRO='' AUD_LOG_T='' AUD_LOG_D='' AUD_ZIP_N='' AUD_ZIP_D=''
+AUD_ONCE=$OMEGA_CFG/.aud-once   # contador (vale entre subshells): o texto do log e o zip vão para a página só nas 2 próximas telas
+# Consulta o banco UMA vez (ua, uc, ur, ux, ul) e guarda: o menu comum, que redesenha a cada poucos segundos, não toca no banco.
+audit_refresh() {
+  local k v b='' n='' u='' r='' f=''
+  AUD_DET='' AUD_LISTA=''
+  [[ -f $AUD_CONF ]] || return 0
+  while IFS='=' read -r k v; do
+    case $k in banco) b=$v ;; execucoes) n=$v ;; ultima) u=$v ;; retencao) r=$v ;; fila) f=$v ;; erro) b="$v" ;; esac
+  done < <(omega-auditoria status 2>/dev/null)
+  AUD_DET="${b//[;|]/ };$n;$u;$r;$f"
+  AUD_LISTA=$(omega-auditoria listar "$AUD_FILTRO" 2>/dev/null | head -40 | base64 -w0)
+}
+# Item "audit": r = sim|nao (há banco), d = detalhes (banco;execuções;última;retenção;fila). Com a janela aberta, mais itens:
+# audlista (últimas execuções, d = base64 de id|script|estado|início|duração|servidor), audlog (um log, só 2 telas) e
+# audzip (o ZIP gerado, só 2 telas, se couber).
+audit_itens() {
+  local est=nao n
+  AUD_ITENS=()
   [[ -f $AUD_CONF ]] && est=sim
-  if [[ -n $AUD_ABRE && $est == sim ]]; then
-    while IFS='=' read -r k v; do
-      case $k in banco) b=$v ;; execucoes) n=$v ;; ultima) u=$v ;; retencao) r=$v ;; fila) f=$v ;; erro) b="$v" ;; esac
-    done < <(omega-auditoria status 2>/dev/null)
+  AUD_ITENS+=("auditoria|audit|$est|${AUD_DET:-;;;;}|-")
+  [[ -n $AUD_ABRE && $est == sim ]] || return 0
+  [[ -n $AUD_LISTA ]] && AUD_ITENS+=("auditoria|audlista|$AUD_FILTRO|$AUD_LISTA|-")
+  n=$(cat "$AUD_ONCE" 2>/dev/null || echo 0); [[ $n =~ ^[0-9]+$ ]] || n=0
+  if (( n > 0 )); then
+    [[ -n $AUD_LOG_D ]] && AUD_ITENS+=("auditoria|audlog|${AUD_LOG_T//|/ }|$AUD_LOG_D|-")
+    [[ -n $AUD_ZIP_N ]] && AUD_ITENS+=("auditoria|audzip|${AUD_ZIP_N//|/ }|$AUD_ZIP_D|-")
+    echo $((n - 1)) > "$AUD_ONCE" 2>/dev/null || true
   fi
-  echo "auditoria|audit|$est|${b//[;|]/ };$n;$u;$r;$f|-"
+}
+audit_item() { audit_itens; printf '%s\n' "${AUD_ITENS[@]}"; }
+audit_ver() {   # uv<id>: o log de uma execução, para a página mostrar (até 20 KB, o fim)
+  local id=$1 t
+  [[ $id =~ ^[0-9]{1,12}$ ]] || { MENU_MSG="✗ id inválido"; return; }
+  t=$(omega-auditoria ver "$id" 2>&1 | tail -c 20000) || true
+  AUD_LOG_T="log $id"; AUD_LOG_D=$(printf '%s' "$t" | base64 -w0)
+  echo 3 > "$AUD_ONCE"
+}
+audit_zip() {   # up<dias>: gera o ZIP em ~/sh/exportar; se couber (até 600 KB), a página também recebe o arquivo
+  local dias=${1:-7} saida z tam
+  [[ $dias =~ ^[0-9]{1,5}$ ]] || dias=7
+  saida=$(omega-auditoria zip "$dias" 2>&1) || { audit_msg "$saida"; return; }
+  z=$(tail -n1 <<< "$saida"); [[ -f $z ]] || { MENU_MSG="✗ não gerei o ZIP"; return; }
+  tam=$(stat -c %s "$z")
+  AUD_ZIP_N=$z; AUD_ZIP_D=''
+  (( tam <= 600000 )) && AUD_ZIP_D=$(base64 -w0 < "$z")
+  echo 3 > "$AUD_ONCE"
+  MENU_MSG="📦 ZIP gerado: $z ($((tam / 1024)) KB)"
 }
 audit_msg() { MENU_MSG=$(tail -n1 <<< "$1" | cut -c1-180); }
 audit_configura() {   # uc host|porta|banco|usuario|senha em base64
@@ -956,7 +993,7 @@ tela_menu_botoes() {
   # O botão 🧾 Scripts ~/sh (de 28/10/2026) saiu em 12/11/2026 (pedido do dono: "o omega ainda mostra o botão do sh,
   # pode remover dele"): os ~/sh o Claude roda sozinho (Regra 17) e aparecem no Parlamento do Escritórios 3D. A tecla
   # s digitada continua trocando para a aba fixa sh.
-  cab+=("$(audit_item)")
+  audit_itens; cab+=("${AUD_ITENS[@]}")
   [[ -n ${CONTA_SRV:-} ]] && cab+=("$CONTA_SRV|conta|${CONTA_CLAUDE:-?}|${CONTA_GEMINI:-?}|-")
   [[ -n ${MENU_MSG:-} ]] && cab+=("aviso|aviso|${MENU_MSG//|//}||-")
   sessoes_botoes menu "Ω omega · sessões" "ações|📝|Renomear||r⏎" \
@@ -1266,15 +1303,18 @@ menu() {
     fi
     # ＋ Novo servidor (os) e o ícone dele (oi): a página digita a linha, o omega testa o ssh e grava.
     # 🧾 Auditoria: ua abre (consulta o banco), uc configura, ur<dias> retenção, ux<dias|tudo> apaga, uz fecha.
-    if [[ $ESC =~ ^[uU]([acrxzACRXZ])\ ?(.*)$ ]]; then
+    if [[ $ESC =~ ^[uU]([acrxzlvpACRXZLVP])\ ?(.*)$ ]]; then
       # BASH_REMATCH some a cada [[ =~ ]]: guarda antes de validar (ur e ux perdiam o número e davam "uso:").
       local u_op=${BASH_REMATCH[1],,} u_arg=${BASH_REMATCH[2]}
       case $u_op in
-        a) AUD_ABRE=1 ;;
+        a) AUD_ABRE=1; audit_refresh ;;
         z) AUD_ABRE='' ;;
-        c) audit_configura "$u_arg"; AUD_ABRE=1 ;;
-        r) if [[ $u_arg =~ ^[0-9]{1,5}$ ]]; then audit_msg "$(omega-auditoria reter "$u_arg" 2>&1)"; else MENU_MSG="✗ dias inválidos"; fi; AUD_ABRE=1 ;;
-        x) if [[ $u_arg =~ ^([0-9]{1,5}|tudo)$ ]]; then audit_msg "$(omega-auditoria apagar "$u_arg" 2>&1)"; else MENU_MSG="✗ valor inválido"; fi; AUD_ABRE=1 ;;
+        c) audit_configura "$u_arg"; AUD_ABRE=1; audit_refresh ;;
+        r) if [[ $u_arg =~ ^[0-9]{1,5}$ ]]; then audit_msg "$(omega-auditoria reter "$u_arg" 2>&1)"; else MENU_MSG="✗ dias inválidos"; fi; AUD_ABRE=1; audit_refresh ;;
+        x) if [[ $u_arg =~ ^([0-9]{1,5}|tudo)$ ]]; then audit_msg "$(omega-auditoria apagar "$u_arg" 2>&1)"; else MENU_MSG="✗ valor inválido"; fi; AUD_ABRE=1; audit_refresh ;;
+        l) [[ $u_arg =~ ^[A-Za-z0-9._-]{0,40}$ ]] && AUD_FILTRO=$u_arg || AUD_FILTRO=''; AUD_ABRE=1; audit_refresh ;;
+        v) audit_ver "$u_arg"; AUD_ABRE=1 ;;
+        p) audit_zip "$u_arg"; AUD_ABRE=1 ;;
       esac
       continue
     fi
