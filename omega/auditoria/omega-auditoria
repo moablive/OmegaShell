@@ -13,6 +13,9 @@
 #   omega-auditoria apagar <dias>|tudo                              apaga o histórico (banco + logs locais) mais velho que N dias, ou tudo
 #   omega-auditoria limpar                                          aplica a retenção agora (o cabeçalho chama 1x por dia)
 #   omega-auditoria importar                                        leva ~/sh/historico.log e os logs que já existem para o banco
+#   omega-auditoria listar [filtro]                                 últimas 40 execuções: id|script|estado|início(epoch)|duração|servidor
+#   omega-auditoria ver <id>                                        título e saída (sem segredos) de uma execução
+#   omega-auditoria zip [dias]                                      ZIP com o log de cada execução + execucoes.csv em ~/sh/exportar (0 = tudo; padrão 7)
 # Config: ~/.config/omega/auditoria.conf (600) e auditoria.pgpass (600, a senha). Fila local se o banco estiver fora do ar.
 set -uo pipefail
 
@@ -233,6 +236,48 @@ cmd_importar() {
   echo "ok: $linhas execuções importadas de $SH/historico.log"
 }
 
+cmd_listar() {
+  local f=${1:-}
+  le_conf || { echo "✗ auditoria não configurada" >&2; return 1; }
+  [[ $f =~ ^[A-Za-z0-9._-]*$ ]] || f=''
+  consulta "select id, script, estado, extract(epoch from inicio)::bigint, coalesce(duracao_s,0), servidor from execucoes where script ilike '%${f}%' order by id desc limit 40"
+}
+cmd_ver() {
+  [[ ${1:-} =~ ^[0-9]{1,12}$ ]] || { echo "uso: ver <id>" >&2; return 2; }
+  le_conf || { echo "✗ auditoria não configurada" >&2; return 1; }
+  consulta "select script || ' · ' || estado || ' · ' || servidor || ' · ' || to_char(inicio at time zone 'America/Sao_Paulo','DD/MM/YYYY HH24:MI:SS') || ' · ' || coalesce(duracao_s,0) || 's' || E'\n\n' || coalesce(saida,'(sem saída)') from execucoes where id=$1"
+}
+cmd_zip() {
+  local dias=${1:-7} onde=true out json ts
+  [[ $dias =~ ^[0-9]{1,5}$ ]] || dias=7
+  le_conf || { echo "✗ auditoria não configurada" >&2; return 1; }
+  (( dias > 0 )) && onde="fim >= now() - interval '$dias days'"
+  mkdir -p "$SH/exportar"; chmod 700 "$SH/exportar"
+  ts=$(date +%Y%m%d-%H%M%S); out=$SH/exportar/auditoria-$ts.zip
+  json=$(mktemp "${TMPDIR:-/tmp}/omega-aud.XXXXXX"); TMPS+=("$json"); chmod 600 "$json"
+  consulta "select row_to_json(e) from (select id, servidor, usuario, script, sha, to_char(inicio,'YYYY-MM-DD HH24:MI:SS') as inicio, to_char(fim,'YYYY-MM-DD HH24:MI:SS') as fim, estado, duracao_s, saida from execucoes where $onde order by id) e" > "$json" \
+    || { echo "✗ não consegui ler o banco" >&2; return 1; }
+  python3 -I - "$json" "$out" "$dias" <<'PY' || return 1
+import csv, io, json, re, sys, zipfile
+src, dest, dias = sys.argv[1:4]
+linhas = [json.loads(l) for l in open(src, encoding="utf-8") if l.strip()]
+campos = ["id", "servidor", "usuario", "script", "sha", "inicio", "fim", "estado", "duracao_s"]
+buf = io.StringIO(); w = csv.writer(buf); w.writerow(campos)
+with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
+    for e in linhas:
+        w.writerow([e.get(c, "") for c in campos])
+        nome = re.sub(r"[^A-Za-z0-9._-]", "_", str(e.get("script") or "script"))[:80]
+        cab = "%s · %s · %s · %s · %ss\n\n" % (e["script"], e["estado"], e["servidor"], e["inicio"], e.get("duracao_s") or 0)
+        z.writestr("logs/%s-%s.txt" % (e["id"], nome), cab + (e.get("saida") or "(sem saída)"))
+    z.writestr("execucoes.csv", buf.getvalue())
+    z.writestr("LEIA-ME.txt", "Auditoria dos scripts (omega-auditoria): %d execuções%s. Saídas sem segredos ([REDIGIDO]).\n"
+               % (len(linhas), "" if dias == "0" else " dos últimos %s dias" % dias))
+print(len(linhas))
+PY
+  chmod 600 "$out"
+  echo "$out"
+}
+
 acao=${1:-}; shift || true
 case $acao in
   configurar) cmd_configurar "$@" ;;
@@ -244,5 +289,8 @@ case $acao in
   apagar) cmd_apagar "$@" ;;
   limpar) le_conf && cmd_limpar ;;
   importar) cmd_importar ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  listar) cmd_listar "$@" ;;
+  ver) cmd_ver "$@" ;;
+  zip) cmd_zip "$@" ;;
+  *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
