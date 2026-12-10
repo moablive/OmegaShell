@@ -29,10 +29,10 @@
   // posto no build pelo Dockerfile; o nginx põe a mesma no endereço deste arquivo): a Cloudflare e o navegador
   // guardavam os scripts por até 4 h e a página seguia com o código velho depois de um deploy.
   // Divisão da tela (10/12/2026): cada painel é um iframe desta página com ?painel=<id>; o painel abre direto na aba
-  // pedida (sem capa nem tela de Sessões) e não carrega o botão ▦ (divisao.js), que é só da página principal.
+  // pedida (sem capa nem tela de Sessões) e carrega o divisao.js só para repassar à página principal o ⌥ V / ⫼ Dividir (o botão ▦ é só da principal).
   var painel = false;
   try { painel = !!new URLSearchParams(location.search).get('painel'); } catch (e) {}
-  ['/botoes.js', '/logos.js', '/sessoes.js', '/rede.js'].concat(painel ? [] : ['/divisao.js']).forEach(function (u) {
+  ['/botoes.js', '/logos.js', '/sessoes.js', '/rede.js'].concat(['/divisao.js']).forEach(function (u) {
     var ss = document.createElement('script'); ss.src = u + '?v=__CS_V__'; ss.async = false;
     (document.head || document.documentElement).appendChild(ss);
   });

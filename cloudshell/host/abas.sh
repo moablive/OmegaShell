@@ -276,7 +276,7 @@ case $acao in
           'atalhos|⌥ R|Renomear a aba||-' \
           'atalhos|⌥ C|Cor da aba|Tab anda pelas cores|-' \
           'atalhos|⌥ G|Agrupar abas||-' \
-          'atalhos|⌥ V|Dividir ao lado|abre a omega|-' \
+          'atalhos|⌥ V|Dividir a tela|pergunta qual aba|-' \
           'atalhos|⌥ ←|Aba da esquerda||-' \
           'atalhos|⌥ →|Aba da direita||-' \
           'atalhos|⌥ Enter|Escolher o item|com o ⌥ apertado|-' \
@@ -371,7 +371,7 @@ case $acao in
         "mover · $((p + 1)) de $n|⇤|Para o começo||${ini:-Home}" "mover · $((p + 1)) de $n|⇥|Para o fim||${fim:-End}" \
         'tamanho do painel|◧|Metade||M' 'tamanho do painel|▯|1/3 (estreito)||1' 'tamanho do painel|▭|2/3 (largo)||2' \
         'tamanho do painel|⊞|Igualar todos||E' 'tamanho do painel|⛶|Tela cheia / voltar||F' \
-        'ações|✏️|Renomear…||r' 'ações|▦|Grupo…||g' 'ações|⫼|Dividir||d' 'ações|➕|Nova janela|shell aqui|n' \
+        'ações|✏️|Renomear…||r' 'ações|▦|Grupo…||g' 'ações|⫼|Dividir|escolhe a aba|d' 'ações|➕|Nova janela|shell aqui|n' \
         'ações|🖥️|Nova sessão…|servidor e nome|N' \
         "ações|✎|Abrir projeto no editor|$ed_d|$ed_k" "ações|⌧|Fechar editor|$fe_d|$fe_k" \
         "ações|✕|Fechar shell|${pfixa:+aba fixa}|$([[ -n $pfixa ]] && echo - || echo x)" \
@@ -386,7 +386,7 @@ case $acao in
         'Igualar todos' E 'select-layout -E' 'Tela cheia / voltar' F 'resize-pane -Z' \
         "✏️ Renomear…" r "run-shell \"$lib/abas.sh renomear $sock $w $cliente\"" \
         "▦ Grupo…" g "run-shell \"$lib/abas.sh menu $sock $w $cliente\"" \
-        "⫼ Dividir" d 'split-window -h -c "#{pane_current_path}"' \
+        "⫼ Dividir (escolher a aba)" d "run-shell \"$lib/botoes.sh abas $sock #{client_tty} #{session_name}\"" \
         "+ Nova janela (shell aqui)" n 'new-window -c "#{pane_current_path}"' \
         "🖥️ Nova sessão… (servidor e nome)" N "$nova" \
         "✎ Abrir projeto no editor (fresh)" p "$ed_cmd" \
@@ -426,7 +426,7 @@ case $acao in
     mabas=("${mfix[@]}" "${mabas[@]}")
     (( ${#mabas[@]} )) && mabas+=("")
     btn painel "aba $janela" "${bfix[@]}" 'janela|🖥️|Nova sessão…|servidor e nome|N' \
-      'janela|➕|Nova janela|shell aqui|n' 'janela|⫼|Dividir||d' \
+      'janela|➕|Nova janela|shell aqui|n' 'janela|⫼|Dividir|escolhe a aba|d' \
       "janela|✏️|Renomear…|$([[ -n $jfixa ]] && echo 'aba fixa')|$([[ -n $jfixa ]] && echo - || echo r)" \
       "janela|✕|Fechar shell|${pfixa:+aba fixa}|$([[ -n $pfixa ]] && echo - || echo x)" \
       "janela|⏻|Encerrar aba|$enc_d|$enc_k" \
@@ -440,7 +440,7 @@ case $acao in
       "${mabas[@]}" \
       "🖥️ Nova sessão… (servidor e nome)" N "$nova" \
       "+ Nova janela (shell aqui)" n 'new-window -c "#{pane_current_path}"' \
-      "⫼ Dividir"     d 'split-window -h -c "#{pane_current_path}"' \
+      "⫼ Dividir (escolher a aba)" d "run-shell \"$lib/botoes.sh abas $sock #{client_tty} #{session_name}\"" \
       "#{?@jfixa,-,}✏️ Renomear…" r "run-shell \"$lib/abas.sh renomear $sock $w $cliente\"" \
       "#{?@pfixa,-,}✕ Fechar shell" x "$(pergunta "fechar este shell ($janela)?") ; confirm-before -p \"fechar este shell (#W)? y/n\" kill-pane" \
       "#{?@jfixa,-,}⏻ Encerrar aba" e "$enc_cmd" \

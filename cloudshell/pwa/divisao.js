@@ -13,8 +13,19 @@
 (function () {
   'use strict';
 
-  // Dentro de um painel não há divisão dentro de divisão.
-  try { if (new URLSearchParams(location.search).get('painel')) return; } catch (e) {}
+  // Dentro de um painel não há botão nem divisão dentro de divisão: o ⌥ V e o ⫼ Dividir do menu daquele painel mandam a
+  // lista de abas para a página principal, que abre o seletor (acrescenta um painel).
+  var emPainel = false;
+  try { emPainel = !!new URLSearchParams(location.search).get('painel'); } catch (e) {}
+  if (emPainel) {
+    window.addEventListener('cs-menu', function (ev) {
+      var m = ev.detail;
+      if (m && m.tipo === 'divisao' && window.parent !== window) {
+        try { window.parent.postMessage({ cs: 'divisao', m: m }, location.origin); } catch (e) {}
+      }
+    });
+    return;
+  }
 
   var CSS = [
     '#cs-div{position:fixed;right:14px;bottom:92px;z-index:20;border:1px solid rgba(255,255,255,.16);border-radius:14px;',
@@ -230,11 +241,18 @@
     digita('\x1b[85~');
   }
 
-  window.addEventListener('cs-menu', function (ev) {
-    var m = ev.detail;
+  function recebeLista(m) {
     if (!m || m.tipo !== 'divisao' || !Array.isArray(m.a)) return;
     clearTimeout(espera); espera = null;
+    modo = modo && paineis.indexOf(modo) >= 0 ? modo : null;
     abreSeletor(m.a.map(function (a) { return { id: String(a.id), n: String(a.n), ativa: !!a.ativa }; }));
+  }
+  window.addEventListener('cs-menu', function (ev) { recebeLista(ev.detail); });
+  window.addEventListener('message', function (ev) {
+    if (ev.origin !== location.origin || !ev.data || ev.data.cs !== 'divisao') return;
+    // Vem de um painel: acrescenta um painel (a lista é a das abas, igual para todos).
+    if (!vista.classList.contains('on') && !paineis.length) return;
+    modo = null; recebeLista(ev.data.m);
   });
 
   function inicia() {
