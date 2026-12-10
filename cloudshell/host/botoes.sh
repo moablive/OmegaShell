@@ -17,6 +17,7 @@
 # tipo: omega (o programa lê a tecla) ou tmux (menu do tmux aberto: Esc nos botões fecha ele também).
 # item: "grupo|ícone|rótulo|detalhe|tecla"; tecla = o que o clique digita (até 4 letras/números, com
 # ⏎ no fim = Enter; ou só ⏎, Esc, Home, End); "-" = botão apagado. A página recusa tecla fora disso.
+# 6º campo opcional (m): ícone do servidor como data URI de imagem; a página só aceita data:image/png|webp|jpeg;base64.
 set -u
 export LC_ALL=C.UTF-8
 
@@ -39,7 +40,7 @@ monta() {
   local tipo=$1 id=$2 titulo=$3; shift 3
   [[ $tipo == @(omega|tmux) && $id =~ ^[a-z0-9-]{1,24}$ ]] || return 1
   jq -cn --arg tipo "$tipo" --arg id "$id" --arg t "$titulo" --argjson abre "$([[ ${CS_ABRE:-} == 1 ]] && echo true || echo false)" \
-    '{tipo: $tipo, id: $id, t: $t, abre: $abre, i: ($ARGS.positional | map(split("|") | {g: .[0], e: .[1], r: .[2], d: .[3], k: .[4]}))}' \
+    '{tipo: $tipo, id: $id, t: $t, abre: $abre, i: ($ARGS.positional | map(split("|") | {g: .[0], e: .[1], r: .[2], d: .[3], k: .[4], m: .[5]}))}' \
     --args "$@" | base64 -w0
 }
 

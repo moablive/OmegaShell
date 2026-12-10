@@ -71,6 +71,28 @@ remoto() { [[ -n ${R_HOST[${1:-}]:-} ]]; }
 casa() { if remoto "$1"; then echo "${R_HOME[$1]}"; elif [[ $1 == root ]]; then echo /root; else echo "/home/$1"; fi; }
 servidor_de() { remoto "$1" && echo "${R_HOST[$1]}" || echo "$HOST_CURTO"; }
 
+# Servidores cadastrados pelo botão "＋ Novo servidor" da tela de Sessões (10/12/2026): um .conf por servidor em
+# ~/.config/omega/servidores.d (ID, NOME, HOST, USUARIO, PORTA, CHAVE, HOME_REMOTA), lido linha a linha (nunca com
+# source). O alias do ssh fica em ~/.config/omega/ssh.d/<id>.conf (o ~/.ssh/config ganha um Include), com a chave que
+# o usuário já gerou: o OmegaShell NÃO gera chave, só usa o caminho que a pessoa indica.
+OMEGA_CFG=$HOME_SH/.config/omega
+SRV_D=$OMEGA_CFG/servidores.d SSH_D=$OMEGA_CFG/ssh.d ICONES_D=$OMEGA_CFG/icones
+extras_carrega() {
+  local f k v ID USUARIO HOME_REMOTA
+  [[ -d $SRV_D ]] || return 0
+  for f in "$SRV_D"/*.conf; do
+    [[ -f $f && ! -L $f && $(stat -c %U "$f") == "$DONO_SH" ]] || continue
+    ID='' USUARIO='' HOME_REMOTA=''
+    while IFS='=' read -r k v; do
+      case $k in ID) ID=$v ;; USUARIO) USUARIO=$v ;; HOME_REMOTA) HOME_REMOTA=$v ;; esac
+    done < "$f"
+    [[ $ID =~ ^[a-z0-9][a-z0-9-]{0,23}$ && $USUARIO =~ ^[a-z_][a-z0-9_-]{0,31}$ && $HOME_REMOTA =~ ^/[A-Za-z0-9._/-]+$ ]] || continue
+    [[ -z ${R_HOST[$ID]:-} && $ID != "$HOST_CURTO" ]] || continue
+    REMOTOS+=("$ID"); R_HOST[$ID]=$ID; R_DONO[$ID]=$USUARIO; R_HOME[$ID]=$HOME_REMOTA
+  done
+}
+extras_carrega
+
 # Roda um comando como a conta $1 (sem sudo se já for ela; sudo limpa o ambiente).
 como() {
   local u=$1; shift
@@ -222,6 +244,63 @@ servidor_ajusta() {
       else APELIDO[$h]=$nome; MENU_MSG="✏️ $h agora aparece como $nome"; fi ;;
   esac
   servidores_grava || MENU_MSG="✗ não gravei $SERVIDORES_CONF"
+}
+# Ícone próprio do servidor (data URI png/webp/jpeg, até 5 KB) em ~/.config/omega/icones/<id>.datauri; vazio = o logo de sempre.
+icone_de() {
+  local f=$ICONES_D/$1.datauri
+  [[ $1 =~ ^[a-z0-9-]+$ && -f $f && ! -L $f ]] && head -c 6000 "$f" | tr -d '\n|' || true
+}
+# oi <id> <data URI> grava o ícone; oi <id> - tira. A página manda o ícone já reduzido, numa linha só.
+servidor_icone() {
+  local id=$1 uri=$2
+  [[ $id =~ ^[a-z0-9][a-z0-9-]{0,23}$ ]] || { MENU_MSG="✗ ícone: servidor inválido"; return; }
+  mkdir -p "$ICONES_D"; chmod 700 "$ICONES_D"
+  if [[ $uri == - ]]; then rm -f "$ICONES_D/$id.datauri"; MENU_MSG="🖼 ícone de $id removido"; return; fi
+  [[ ${#uri} -le 5000 && $uri =~ ^data:image/(png|webp|jpeg)\;base64,[A-Za-z0-9+/]+=*$ ]] || { MENU_MSG="✗ ícone recusado (png, webp ou jpeg pequeno)"; return; }
+  ( umask 077; printf '%s' "$uri" > "$ICONES_D/$id.datauri" ) && MENU_MSG="🖼 ícone de $id gravado" || MENU_MSG="✗ não gravei o ícone"
+}
+# os <id>|<usuário>|<endereço>|<porta>|<caminho da chave>|<nome na tela>: testa o ssh com a chave que a pessoa já gerou
+# (BatchMode: chave com senha não entra) e só então grava o servidor.
+servidor_novo() {
+  local id usuario host porta chave nome h saida shome tmuxok b cfg
+  IFS='|' read -r id usuario host porta chave nome <<< "$1"
+  porta=${porta:-22}
+  [[ $id =~ ^[a-z0-9][a-z0-9-]{0,23}$ ]] || { MENU_MSG="✗ identificador inválido (a-z, 0-9 e -, até 24)"; return; }
+  [[ $id != @(root|local|aviso|ações) && $id != "$HOST_CURTO" ]] || { MENU_MSG="✗ '$id' é nome reservado"; return; }
+  for b in "${BLOCOS[@]}" "${REMOTOS[@]}" "${CONTAS[@]}"; do [[ $b == "$id" ]] && { MENU_MSG="✗ já existe um servidor '$id'"; return; }; done
+  [[ $usuario =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { MENU_MSG="✗ usuário inválido"; return; }
+  [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9.:-]{0,251}$ ]] || { MENU_MSG="✗ endereço inválido"; return; }
+  [[ $porta =~ ^[0-9]{1,5}$ ]] && (( porta >= 1 && porta <= 65535 )) || { MENU_MSG="✗ porta inválida"; return; }
+  chave=${chave/#\~\//$HOME_SH/}
+  [[ $chave =~ ^/[A-Za-z0-9._/@+-]+$ && $chave != *..* ]] || { MENU_MSG="✗ caminho da chave inválido"; return; }
+  [[ -f $chave && -r $chave ]] || { MENU_MSG="✗ chave não encontrada em $chave (gere com ssh-keygen e informe o caminho)"; return; }
+  [[ $(stat -c %a "$chave") == @(600|400) ]] || { MENU_MSG="✗ a chave precisa de permissão 600 (chmod 600 $chave)"; return; }
+  ssh-keygen -y -P '' -f "$chave" >/dev/null 2>&1 || { MENU_MSG="✗ chave inválida ou protegida por senha (use uma sem senha, ou ssh-agent)"; return; }
+  saida=$(como "$DONO_SH" ssh -F /dev/null -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new \
+      -o IdentitiesOnly=yes -i "$chave" -p "$porta" "$usuario@$host" \
+      'printf "%s\n" "$HOME"; export PATH=/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin:$PATH; command -v tmux >/dev/null && echo tmux || echo sem-tmux' \
+      2>&1 </dev/null) || { MENU_MSG="✗ não conectou em $usuario@$host:$porta — ${saida##*$'\n'}"; MENU_MSG=${MENU_MSG:0:160}; return; }
+  shome=$(sed -n 1p <<< "$saida") tmuxok=$(tail -n1 <<< "$saida")
+  [[ $shome =~ ^/[A-Za-z0-9._/-]+$ ]] || { MENU_MSG="✗ resposta inesperada do servidor"; return; }
+  [[ $tmuxok == tmux ]] || { MENU_MSG="✗ $host não tem o tmux instalado (o OmegaShell lista as sessões por ele)"; return; }
+  nome=${nome//[|[:cntrl:]]/}; nome=${nome:0:40}
+  nome=${nome#"${nome%%[![:space:]]*}"}; nome=${nome%"${nome##*[![:space:]]}"}
+  mkdir -p "$SRV_D" "$SSH_D"; chmod 700 "$SRV_D" "$SSH_D"
+  ( umask 077
+    printf 'ID=%s\nNOME=%s\nHOST=%s\nUSUARIO=%s\nPORTA=%s\nCHAVE=%s\nHOME_REMOTA=%s\n' "$id" "$nome" "$host" "$usuario" "$porta" "$chave" "$shome" > "$SRV_D/$id.conf"
+    printf 'Host %s\n    HostName %s\n    User %s\n    Port %s\n    IdentityFile %s\n    IdentitiesOnly yes\n    StrictHostKeyChecking accept-new\n    ControlMaster auto\n    ControlPath ~/.ssh/cm-%%r@%%h:%%p\n    ControlPersist 10m\n    ServerAliveInterval 30\n' \
+      "$id" "$host" "$usuario" "$porta" "$chave" > "$SSH_D/$id.conf" ) || { MENU_MSG="✗ não consegui gravar a configuração"; return; }
+  cfg=$HOME_SH/.ssh/config
+  if ! grep -qs 'omega/ssh.d' "$cfg"; then
+    mkdir -p "$OMEGA_CFG/backups"; [[ -f $cfg ]] && cp -p "$cfg" "$OMEGA_CFG/backups/ssh_config-$(date +%Y%m%d-%H%M%S)"
+    mkdir -p "${cfg%/*}"; chmod 700 "${cfg%/*}"
+    { printf 'Include ~/.config/omega/ssh.d/*.conf\n\n'; cat "$cfg" 2>/dev/null || true; } > "$cfg.novo" && chmod 600 "$cfg.novo" && mv -f "$cfg.novo" "$cfg"
+  fi
+  REMOTOS+=("$id"); R_HOST[$id]=$id; R_DONO[$id]=$usuario; R_HOME[$id]=$shome
+  BLOCOS+=("$id"); BCONTA+=("$id")
+  [[ -n $nome && $nome != "$id" ]] && APELIDO[$id]=$nome
+  servidores_grava
+  MENU_MSG="＋ ${nome:-$id} conectado ($usuario@$host)"
 }
 sh_bloco_titulo() { printf '\e[36m── %s\e[0m\n' "$(nome_srv "${BLOCOS[$1 - 1]}")"; }
 bloco_vazio() {
@@ -794,7 +873,7 @@ tela_menu_botoes() {
     est='no ar'
     r=${BCONTA[i]}; remoto "$r" && [[ ${R_ESTADO[$r]:-} == *✗* ]] && est='sem resposta do ssh'
     # g = o servidor (a página tira o logo dele), rótulo = o nome na tela (APELIDO).
-    cab+=("${BLOCOS[i]}|servidor|$(nome_srv "${BLOCOS[i]}")|$est|-")
+    cab+=("${BLOCOS[i]}|servidor|$(nome_srv "${BLOCOS[i]}")|$est|-|$(icone_de "${BLOCOS[i]}")")
   done
   # O botão 🧾 Scripts ~/sh (de 28/10/2026) saiu em 12/11/2026 (pedido do dono: "o omega ainda mostra o botão do sh,
   # pode remover dele"): os ~/sh o Claude roda sozinho (Regra 17) e aparecem no Parlamento do Escritórios 3D. A tecla
@@ -1105,6 +1184,9 @@ menu() {
     if [[ $ESC =~ ^[oO]([ubnUBN])([0-9]+)(\ (.*))?$ ]]; then
       servidor_ajusta "${BASH_REMATCH[1],,}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"; continue
     fi
+    # ＋ Novo servidor (os) e o ícone dele (oi): a página digita a linha, o omega testa o ssh e grava.
+    if [[ $ESC =~ ^[oO][sS]\ (.+)$ ]]; then servidor_novo "${BASH_REMATCH[1]}"; continue; fi
+    if [[ $ESC =~ ^[oO][iI]\ ([a-z0-9-]+)\ (.+)$ ]]; then servidor_icone "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; continue; fi
     esc=${esc// /}
     case $esc in
       q|Q) abas || return; MENU_MSG="a aba omega é fixa: não fecha" ;;

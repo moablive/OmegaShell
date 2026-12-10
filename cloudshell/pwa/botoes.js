@@ -343,7 +343,7 @@
     grupos.forEach(function (gr) {
       if (gr.g && grupos.length > 1) {
         var g = document.createElement('div'); g.className = 'g'; painel.appendChild(g);
-        // Grupo que é um servidor (awlsrv, srv2, mac; "· ↻ reutilizáveis" e "(root)" também): logo antes do nome.
+        // Grupo que é um servidor (awlsrv, srvbonatoeferraz, mac; "· ↻ reutilizáveis" e "(root)" também): logo antes do nome.
         logoServidor(g, gr.g.replace(/ · ↻ reutilizáveis$/, '').replace(/ \(.*\)$/, ''), 22, true);
         g.appendChild(document.createTextNode(gr.g));
       }
@@ -660,7 +660,7 @@
   // marca uma caixa com a cor de fundo da célula e o logo oficial (logos.js) ou o da IA (ICONE). A caixa não
   // recebe mouse: clique, arrasto e menu da barra continuam indo para o tmux. Em terminal comum ficam os emojis.
   // Redesenha quando o xterm pinta a 1ª linha (onRender) ou muda de tamanho; igual ao anterior = nada a fazer.
-  var MARCA = { '🌊': ['srv', 'awlsrv', 5], '🥩': ['srv', 'srv2', 5], '🍎': ['srv', 'mac', 5],
+  var MARCA = { '🌊': ['srv', 'awlsrv', 5], '🥩': ['srv', 'srvbonatoeferraz', 5], '🍎': ['srv', 'mac', 5],
                 '🛒': ['srv', 'pdv-casadecarnes', 5],
                 '🤖': ['ia', 'claude', 2], '✨': ['ia', 'gemini', 2], '💻': ['ia', 'terminal', 2] };
   var barra = null, barraSig = '', barraPend = false;
@@ -1142,6 +1142,35 @@
       e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
       if (!aberto) digita(e.code === 'ArrowLeft' ? '\x1b[90~' : '\x1b[89~');
     }, true);
+    // App do Mac (Tauri, 09/12/2026, pedido do dono: "o app vai dar suporte ao cmd"): o Rust põe
+    // window.__OMEGASHELL_APP antes da página e o ⌘ faz o que o ⌥ faz no navegador (⌘ Tab é do sistema, não chega aqui):
+    // ⌘K painel · ⌘⇧] / ⌘⇧[ aba seguinte / anterior · ⌘⇧C cor · ⌘R renomear · ⌘G agrupar · ⌘C copia só com seleção.
+    // ⌘V e ⌘A vêm do menu Editar do app (colar chega ao xterm como evento paste). No navegador nada disto liga.
+    if (window.__OMEGASHELL_APP) {
+      window.addEventListener('keydown', function (e) {
+        if (!e.metaKey || e.ctrlKey || e.altKey) return;
+        var c = e.code, sh = e.shiftKey, acao = null;
+        if (c === 'KeyC' && !sh) {
+          acao = function () {
+            var sel = t.getSelection();
+            if (!sel) return;   // sem seleção não manda ^C: o ⌘ não é o Ctrl do terminal
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(sel).catch(function () {});
+            else document.execCommand('copy');
+          };
+        } else if (e.target && e.target.tagName === 'INPUT') return;   // campo de texto do painel: as outras teclas são dele
+        else if (c === 'KeyK' && !sh) acao = function () { if (aberto) cancela(); else atalho(false); };
+        else if (sh && c === 'BracketRight') acao = function () { if (!aberto) digita('\x1b[89~'); };
+        else if (sh && c === 'BracketLeft') acao = function () { if (!aberto) digita('\x1b[90~'); };
+        else if (sh && c === 'KeyC') acao = function () {
+          if (aberto && menu && menu.id === 'cor') { anda(1); if (!segura) { segura = true; desenha(); } } else if (!aberto) digita('\x1b[99~');
+        };
+        else if (!sh && c === 'KeyR') acao = function () { if (!aberto) digita('\x1b[91~'); };
+        else if (!sh && c === 'KeyG') acao = function () { if (!aberto) digita('\x1b[97~'); };
+        if (!acao) return;
+        e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+        acao();
+      }, true);
+    }
     document.addEventListener('keyup', solta, true);
     window.addEventListener('blur', function () { segura = false; });
     document.addEventListener('mousemove', function (e) {

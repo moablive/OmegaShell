@@ -10,7 +10,7 @@
 // (28/10/2026, pedido do dono): Esc abre a página inicial e o ⌥ Tab abre os botões por cima desta tela.
 //
 // Logo do servidor: /servidores/<nome>.svg ou .png (pwa/servidores/, nome em minúsculas: awlsrv,
-// srv2, mac). Sem arquivo, fica o espaço tracejado com a inicial.
+// srvbonatoeferraz, mac). Sem arquivo, fica o espaço tracejado com a inicial.
 (function () {
   'use strict';
 
@@ -53,7 +53,7 @@
     'overflow:hidden;background:rgba(255,255,255,.04);border:1.5px dashed rgba(179,136,255,.45);',
     'font:700 22px system-ui,sans-serif;color:rgba(179,136,255,.8)}',
     // Com logo (27/10/2026): fundo escuro (os logos da Astral Wave e da Sul são brancos) e largura livre até 132 px,
-    // para logo comprido (cliente) não ficar minúsculo num quadrado.
+    // para logo comprido (Sul Alimentos) não ficar minúsculo num quadrado.
     '#css .logo.tem{width:auto;min-width:56px;max-width:132px;padding:8px 10px;box-sizing:border-box;',
     'border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06)}',
     '#css .logo img{height:100%;width:auto;max-width:112px;object-fit:contain}',
@@ -83,6 +83,22 @@
     'background:rgba(0,0,0,.35);border:1px solid rgba(179,136,255,.55);color:#f2f2f7;font:600 15px -apple-system,system-ui,sans-serif;',
     'text-align:center}',
     '#css .nmv input:focus{border-color:#b388ff;box-shadow:0 0 0 3px rgba(179,136,255,.22)}',
+    // ＋ Novo servidor (10/12/2026): cartão tracejado no fim da lista e formulário no mesmo vidro do ✏️.
+    '#css .novo{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;',
+    'width:100%;margin-top:14px;padding:16px;border-radius:20px;border:1.5px dashed rgba(179,136,255,.5);color:#b388ff;',
+    'font:600 15px -apple-system,system-ui,sans-serif;transition:background .15s,border-color .15s}',
+    '#css .novo:hover{background:rgba(179,136,255,.10);border-color:#b388ff}',
+    '#css .nmv .p.form{text-align:left;max-height:calc(100vh - 32px);overflow:auto}',
+    '#css .nmv .p.form .t{text-align:center}',
+    '#css .nmv .p.form label{display:block;margin-top:12px;font-size:12px;font-weight:600;color:rgba(242,242,247,.6)}',
+    '#css .nmv .p.form input{margin:6px 0 0;text-align:left;font-weight:500}',
+    '#css .nmv .p.form input[type=file]{padding:8px 10px;font-size:13px}',
+    '#css .nmv .p.form .dois{display:grid;grid-template-columns:1fr 90px;gap:10px}',
+    '#css .nmv .p.form .ajuda{margin-top:12px;font-size:12px;line-height:1.45;color:rgba(242,242,247,.55)}',
+    '#css .nmv .p.form .ajuda code{font:12px ui-monospace,Menlo,monospace;color:#d0bcff}',
+    '#css .nmv .p.form .erro{margin-top:10px;font-size:12px;color:#ff8a80;min-height:1em}',
+    '#css .nmv .p.form .pre{display:flex;align-items:center;gap:10px;margin-top:8px}',
+    '#css .nmv .p.form .pre .logo{margin:0}',
     '#css .nmv .c{font-size:11px;color:rgba(242,242,247,.45)}',
     '#css .nmv .bts{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}',
     '#css .nmv .bts button{all:unset;cursor:pointer;padding:8px 14px;border-radius:12px;font-size:13px;font-weight:600;',
@@ -217,8 +233,16 @@
   // versão anterior carregava uma vez e punha na caixa do 1º desenho, que o redesenho ao vivo já tinha trocado — o
   // logo nunca aparecia). O endereço que deu certo fica guardado; sem arquivo, tenta de novo depois de 1 min.
   var falhou = {};
-  function logo(nome, pai) {
+  // Ícone próprio do servidor (botão ＋ Novo servidor): data URI de imagem reduzida, mandada pelo omega no 6º campo do
+  // cabeçalho. Só entra o que bate com este padrão; o resto cai no logo de sempre.
+  var IMG_OK = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+\/]+=*$/;
+  function logo(nome, pai, img) {
     var cx = tag('div', 'logo', (nome[0] || '?').toUpperCase(), pai), slug = nome.toLowerCase().replace(/[^a-z0-9-]/g, '');
+    if (img && img.length <= 6000 && IMG_OK.test(img)) {
+      cx.textContent = ''; cx.classList.add('tem');
+      var pi = tag('img', null, null, cx); pi.alt = nome; pi.src = img;
+      return;
+    }
     if (!slug || Date.now() - (falhou[slug] || 0) < 60000) return;
     var emb = window.csLogos && window.csLogos[slug];   // logos.js (gerar-logos.sh): sem buscar nada pela rede
     if (emb) logos[slug] = emb;
@@ -316,7 +340,7 @@
     menu.i.forEach(function (it) {
       if (it.e === 'aviso') return;
       // g = o servidor (logo), r = o nome na tela (o omega troca pelo APELIDO); n = nº do bloco nas teclas ou/ob/on.
-      if (it.e === 'servidor' && !por[it.g]) { por[it.g] = { g: it.g, nome: it.r, st: it.d, s: [], r: [], n: blocos.length + 1 }; blocos.push(por[it.g]); }
+      if (it.e === 'servidor' && !por[it.g]) { por[it.g] = { g: it.g, nome: it.r, st: it.d, img: it.m, s: [], r: [], n: blocos.length + 1 }; blocos.push(por[it.g]); }
     });
     lista.forEach(function (it) {
       var g = it.g.replace(REUSO, '');
@@ -328,7 +352,7 @@
     var nsrv = blocos.filter(function (b) { return b.n; }).length;
     blocos.forEach(function (b) {
       var c = tag('section', 'srv', null, w), cab = tag('div', 'cab', null, c);
-      logo(b.g.replace(/ \(.*\)$/, ''), cab);
+      logo(b.g.replace(/ \(.*\)$/, ''), cab, b.img);
       var tx = tag('div', null, null, cab);
       tag('div', 'nm', b.nome, tx);
       if (M === MODO.menu && b.n) ordem(cab, b, nsrv);
@@ -341,6 +365,11 @@
       cartoes(c, b.s);
       if (b.r.length) { tag('div', 'sub', '↻ reutilizáveis · ficam na lista', c); cartoes(c, b.r); }
     });
+    if (M === MODO.menu) {
+      var nv = tag('button', 'novo', '＋ Novo servidor', w); nv.type = 'button';
+      nv.addEventListener('mousedown', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
+      nv.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); pedeServidor(); });
+    }
     function cartoes(c, itens) {
       if (!itens.length) return;
       var gr = tag('div', 'gr' + (M.lista ? ' lista' : ''), null, c);
@@ -418,7 +447,7 @@
     modal = tag('div', 'nmv', null, raiz);
     var p = tag('div', 'p', null, modal);
     tag('div', 't', 'Nome na tela', p);
-    logo(b.g, p);
+    logo(b.g, p, b.img);
     tag('div', 'h', b.g, p);
     var inp = tag('input', null, null, p);
     inp.type = 'text'; inp.maxLength = 40; inp.spellcheck = false; inp.autocomplete = 'off';
@@ -441,6 +470,98 @@
       else if (ev.key === 'Escape') { ev.preventDefault(); fechaNome(); }
     });
     setTimeout(function () { inp.focus(); inp.select(); }, 0);
+  }
+
+  // ＋ Novo servidor: nome, usuário, endereço, porta, caminho da chave privada que a pessoa JÁ gerou (o OmegaShell não gera
+  // chave, e a chave nunca passa pela página: só o caminho dela neste servidor) e ícone opcional. Digita "os <campos>"
+  // no omega, que testa o ssh e grava; o ícone vai depois, quando o servidor aparece na tela (oi <id> <data URI>).
+  function reduzIcone(arq, fim) {
+    var rd = new FileReader();
+    rd.onerror = function () { fim(null); };
+    rd.onload = function () {
+      var im = new Image();
+      im.onerror = function () { fim(null); };
+      im.onload = function () {
+        var tipos = ['image/webp', 'image/png'], tams = [96, 64, 48, 32], i, j;
+        for (i = 0; i < tams.length; i++) {
+          var c = document.createElement('canvas'), q = Math.min(1, tams[i] / Math.max(im.width, im.height));
+          c.width = Math.max(1, Math.round(im.width * q)); c.height = Math.max(1, Math.round(im.height * q));
+          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          for (j = 0; j < tipos.length; j++) {
+            var u = c.toDataURL(tipos[j], 0.8);
+            if (u.indexOf('data:' + tipos[j]) === 0 && u.length <= 4800 && IMG_OK.test(u)) return fim(u);
+          }
+        }
+        fim(null);
+      };
+      im.src = rd.result;
+    };
+    rd.readAsDataURL(arq);
+  }
+  function pedeServidor() {
+    fechaNome();
+    modal = tag('div', 'nmv', null, raiz);
+    var p = tag('div', 'p form', null, modal), icone = null, campos = {};
+    tag('div', 't', 'Novo servidor', p);
+    function campo(chave, rotulo, val, ph, pai) {
+      var l = tag('label', null, rotulo, pai || p), i = tag('input', null, null, l);
+      i.type = 'text'; i.spellcheck = false; i.autocomplete = 'off'; i.value = val || ''; i.placeholder = ph || '';
+      campos[chave] = i; return i;
+    }
+    var inome = campo('nome', 'Nome na tela', '', 'Meu servidor');
+    var par = tag('div', 'dois', null, p);
+    campo('host', 'Endereço (IP ou nome)', '', '203.0.113.10', par);
+    campo('porta', 'Porta', '22', '22', par);
+    campo('usuario', 'Usuário', '', 'ubuntu');
+    campo('chave', 'Caminho da chave privada (neste servidor do OmegaShell)', '~/.ssh/id_ed25519', '~/.ssh/id_ed25519');
+    var lf = tag('label', null, 'Ícone (opcional)', p), fi = tag('input', null, null, lf), pre = tag('div', 'pre', null, p);
+    fi.type = 'file'; fi.accept = 'image/png,image/jpeg,image/webp,image/svg+xml';
+    fi.addEventListener('change', function () {
+      pre.textContent = icone = null;
+      if (!fi.files[0]) return;
+      reduzIcone(fi.files[0], function (u) {
+        if (!u) { err.textContent = 'não consegui reduzir essa imagem; tente PNG ou JPG menor'; return; }
+        err.textContent = ''; icone = u; logo('?', pre, u); tag('span', 'c', 'ícone pronto (' + Math.round(u.length / 100) / 10 + ' KB)', pre);
+      });
+    });
+    var aj = tag('div', 'ajuda', null, p);
+    aj.innerHTML = 'A chave é a que <b>você</b> gerou (<code>ssh-keygen -t ed25519</code>), com a pública já no servidor novo ' +
+      '(<code>ssh-copy-id</code>). O OmegaShell não cria chave e só guarda o caminho dela. O servidor precisa ter o <code>tmux</code>.';
+    var err = tag('div', 'erro', '', p);
+    var bts = tag('div', 'bts', null, p);
+    function slug(v) { return String(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24); }
+    function salva() {
+      var nome = campos.nome.value.replace(/[\x00-\x1f\x7f|]/g, '').trim().slice(0, 40), id = slug(nome);
+      var host = campos.host.value.trim(), porta = campos.porta.value.trim() || '22', usuario = campos.usuario.value.trim(),
+          chave = campos.chave.value.trim();
+      if (!id) { err.textContent = 'dê um nome ao servidor'; return; }
+      if (!/^[A-Za-z0-9][A-Za-z0-9.:-]{0,251}$/.test(host)) { err.textContent = 'endereço inválido'; return; }
+      if (!/^\d{1,5}$/.test(porta) || +porta < 1 || +porta > 65535) { err.textContent = 'porta inválida'; return; }
+      if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(usuario)) { err.textContent = 'usuário inválido (minúsculas, números, - e _)'; return; }
+      if (!/^[A-Za-z0-9._\/@+~-]+$/.test(chave) || chave.indexOf('..') >= 0) { err.textContent = 'caminho da chave inválido'; return; }
+      var img = icone;
+      fechaNome();
+      envia('os ' + [id, usuario, host, porta, chave, nome].join('|'));
+      if (!img) return;
+      // O ícone só vai quando o servidor aparece na tela (o omega testa o ssh antes de gravar; até 25 s).
+      var tent = 0, iv = setInterval(function () {
+        if (++tent > 25) { clearInterval(iv); return; }
+        if (menu && menu.i && menu.i.some(function (it) { return it.e === 'servidor' && it.g === id; })) {
+          clearInterval(iv); envia('oi ' + id + ' ' + img);
+        }
+      }, 1000);
+    }
+    [['canc', '✕ Cancelar', fechaNome], ['ok', '✓ Conectar', salva]].forEach(function (x) {
+      var bt = tag('button', x[0], x[1], bts); bt.type = 'button';
+      bt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[2](); });
+    });
+    modal.addEventListener('mousedown', function (ev) { if (ev.target === modal) { ev.preventDefault(); fechaNome(); } });
+    p.addEventListener('keydown', function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' && ev.target.type !== 'file') { ev.preventDefault(); salva(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); fechaNome(); }
+    });
+    setTimeout(function () { inome.focus(); }, 0);
   }
 
   function marca() { raiz.querySelectorAll('.s').forEach(function (b) { b.classList.toggle('sel', +b.dataset.n === sel); }); }
