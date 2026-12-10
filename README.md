@@ -88,7 +88,8 @@ cloudshell/
   pwa/       botoes.js (painel ⌥ Tab), inicio.js (entrada direta nas Sessões, versão da página), sessoes.js (Sessões/Scripts), ícones, logos
   host/      lado do servidor: tmux.conf, abas.sh (menus), botoes.sh (OSC 7717), sessao.sh, fixas.sh
 omega/omega  o gerenciador de sessões, IA e scripts
-auditoria/   submódulo privado (link dá 404 para quem não é o dono, de propósito)
+omega/auditoria/  omega-auditoria: grava a auditoria dos scripts no seu Postgres (e redigir.py, que tira segredos)
+desktop/     app nativo (Rust, Tauri 2) para Mac e Windows
 ```
 
 ## Observações
@@ -99,9 +100,24 @@ auditoria/   submódulo privado (link dá 404 para quem não é o dono, de prop�
 - O login usa o [LoginHUB](https://github.com/moablive/LoginHUB), o login central da minha suíte
   [LifeBusinessSuit](https://github.com/moablive/LifeBusinessSuit).
 - Comentários e textos em português.
-- `auditoria/` é um submódulo **privado**: o registro de cada script de manutenção que rodou nos meus servidores
-  (o próprio script, OK/FALHOU, duração, quem rodou), gravado no git automaticamente ao fim de cada execução.
-  Fica fechado porque mostra a infraestrutura dos servidores; o link dele dá 404 para quem não é o dono.
+
+## Auditoria dos scripts no seu banco
+
+Cada script de manutenção que roda (`~/sh/*.sh`, com o cabeçalho Ômega) vira uma linha **no Postgres que você
+configura**: script, usuário, início, fim, estado, duração e a saída, sempre com os segredos trocados por
+`[REDIGIDO]`, mais o texto de cada versão do script. Nada de auditoria vai para o git.
+
+- **Primeira abertura:** o OmegaShell abre a janela 🧾 **Auditoria** (host, porta, banco, usuário e senha; ou depois,
+  pelo botão "🧾 Auditoria dos scripts" no fim da tela de Sessões). Ele testa a conexão, cria as tabelas
+  (`execucoes`, `scripts`, `config`) e guarda a senha num arquivo 600 do servidor. Pela linha de comando:
+  `omega-auditoria configurar <host> <porta> <banco> <usuário>`.
+- **Retenção em dias** (padrão 90, `0` = para sempre): passada a data, o histórico mais velho some sozinho do
+  banco, de `~/sh/logs` e do `historico.log`, uma vez por dia.
+- **Apagar log:** botão na janela (mais antigos que N dias, ou tudo, com confirmação) ou
+  `omega-auditoria apagar <dias>|tudo`.
+- **Banco fora do ar:** a execução fica numa fila local e é enviada na próxima vez.
+- **Vários servidores:** um servidor sem acesso direto ao banco manda o SQL por ssh a outro que tem
+  (`omega-auditoria configurar --ssh <alias>`).
 
 ## Código aberto e licença
 

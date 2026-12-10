@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# omega-auditoria — auditoria dos scripts ~/sh num Postgres que a própria pessoa configura (10/12/2026).
+# Antes o ~/sh subia para um repositório git de auditoria; agora cada execução vira uma linha no banco escolhido na
+# 1ª abertura do OmegaShell (janela 🧾 Auditoria) ou por `omega-auditoria configurar`. Nada de auditoria vai para o git.
+#
+#   omega-auditoria configurar <host> <porta> <banco> <usuário>   senha em AUD_SENHA, ou pergunta (sem eco)
+#   omega-auditoria configurar --ssh <alias> [comando]              manda o SQL por ssh para outra máquina que já tem banco
+#                                                                   (comando = como chamar o omega-auditoria lá, ex.: runuser -u dono -- omega-auditoria)
+#   omega-auditoria registrar <script> <estado>                     (chamado pelo cabeçalho dos ~/sh, em segundo plano)
+#   omega-auditoria aplicar                                         lê SQL no stdin e aplica (o lado do banco do modo --ssh)
+#   omega-auditoria status                                          chave=valor: configurado, banco, execucoes, retencao…
+#   omega-auditoria reter <dias>                                    retenção em dias (0 = guardar para sempre)
+#   omega-auditoria apagar <dias>|tudo                              apaga o histórico (banco + logs locais) mais velho que N dias, ou tudo
+#   omega-auditoria limpar                                          aplica a retenção agora (o cabeçalho chama 1x por dia)
+#   omega-auditoria importar                                        leva ~/sh/historico.log e os logs que já existem para o banco
+# Config: ~/.config/omega/auditoria.conf (600) e auditoria.pgpass (600, a senha). Fila local se o banco estiver fora do ar.
+set -uo pipefail
+
+CFG=${OMEGA_CFG:-$HOME/.config/omega}
+CONF=$CFG/auditoria.conf PGPASS=$CFG/auditoria.pgpass FILA=$CFG/auditoria-fila
+SH=${OMEGA_SH_DIR:-$HOME/sh}
+SRV=${OMEGA_SERVIDOR:-$(hostname -s)}
+AQUI=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+REDIGIR=${OMEGA_REDIGIR:-/usr/local/lib/omega/auditoria-redigir.py}
+[[ -r $REDIGIR ]] || REDIGIR=$AQUI/redigir.py
+TMPS=()
+limpa_tmp() { local t; for t in "${TMPS[@]:-}"; do [[ -n $t && -e $t ]] && command rm -rf -- "$t"; done; return 0; }
+trap limpa_tmp EXIT
+
+declare -A C=()
+le_conf() {
+  local k v; C=()
+  [[ -f $CONF && ! -L $CONF ]] || return 1
+  while IFS='=' read -r k v; do [[ $k =~ ^[A-Z_]+$ ]] && C[$k]=$v; done < "$CONF"
+  [[ -n ${C[MODO]:-} ]]
+}
+# SQL pelo stdin → banco (direto no psql, ou por ssh no outro servidor).
+sink() {
+  if [[ ${C[MODO]} == ssh ]]; then
+    ssh -o BatchMode=yes -o ConnectTimeout=8 "${C[AUD_SSH]}" "${C[AUD_SSH_CMD]:-omega-auditoria} aplicar"
+  else
+    PGPASSFILE=$PGPASS psql -h "${C[AUD_HOST]}" -p "${C[AUD_PORTA]}" -U "${C[AUD_USUARIO]}" -d "${C[AUD_BANCO]}" \
+      -X -q -1 -v ON_ERROR_STOP=1 -o /dev/null
+  fi
+}
+consulta() {   # SQL no argumento → resultado simples (sem formatação)
+  if [[ ${C[MODO]} == ssh ]]; then
+    printf '%s\n' "$1" | ssh -o BatchMode=yes -o ConnectTimeout=8 "${C[AUD_SSH]}" "${C[AUD_SSH_CMD]:-omega-auditoria} consultar"
+  else
+    PGPASSFILE=$PGPASS psql -h "${C[AUD_HOST]}" -p "${C[AUD_PORTA]}" -U "${C[AUD_USUARIO]}" -d "${C[AUD_BANCO]}" -X -qAt -c "$1"
+  fi
+}
+q() { local s=${1//\'/\'\'}; printf '%s' "$s"; }   # texto curto → literal SQL escapado (sem as aspas de fora)
+
+ESQUEMA=$(cat <<'SQL'
+create table if not exists execucoes (
+  id bigserial primary key, servidor text not null, usuario text, script text not null, sha text,
+  inicio timestamptz not null, fim timestamptz, estado text not null, duracao_s integer, saida text);
+create unique index if not exists execucoes_unica on execucoes (servidor, script, inicio);
+create index if not exists execucoes_fim on execucoes (fim);
+create table if not exists scripts (
+  servidor text not null, nome text not null, sha text not null, conteudo text, primary key (servidor, nome, sha));
+create table if not exists config (chave text primary key, valor text not null);
+insert into config (chave, valor) values ('retencao_dias', '90') on conflict do nothing;
+SQL
+)
+
+# Dollar-quoting com marca que não aparece no texto.
+dq() { local m=a$RANDOM$RANDOM; while grep -qF "\$$m\$" "$1"; do m=a$RANDOM$RANDOM; done; printf '$%s$' "$m"; cat "$1"; printf '$%s$' "$m"; }
+
+# Copia $1 para um temporário, tira NUL e segredos (redigir.py) e escreve o caminho em $2 (nome da variável).
+redigido() {
+  local origem=$1 t; t=$(mktemp "${TMPDIR:-/tmp}/omega-aud.XXXXXX"); TMPS+=("$t"); chmod 600 "$t"
+  if [[ -f $origem ]]; then tail -c 300000 "$origem" | tr -d '\000' > "$t"; fi
+  python3 "$REDIGIR" "$t" >/dev/null 2>&1 || { : > "$t"; echo "(saída omitida: a redação de segredos falhou)" > "$t"; }
+  printf '%s' "$t"
+}
+
+cmd_configurar() {
+  local host porta banco user senha
+  mkdir -p "$CFG"; chmod 700 "$CFG"
+  if [[ ${1:-} == --ssh ]]; then
+    [[ ${2:-} =~ ^[A-Za-z0-9._-]+$ && ${3:-omega-auditoria} =~ ^[A-Za-z0-9._\ /=-]+$ ]] || { echo "uso: configurar --ssh <alias> [comando remoto]"; return 2; }
+    ( umask 077; printf 'MODO=ssh\nAUD_SSH=%s\nAUD_SSH_CMD=%s\n' "$2" "${3:-omega-auditoria}" > "$CONF" )
+    le_conf && consulta "select 1" >/dev/null && echo "ok: auditoria vai por ssh para $2" || { echo "✗ ssh para $2 não respondeu"; return 1; }
+    return 0
+  fi
+  host=${1:-} porta=${2:-5432} banco=${3:-} user=${4:-}
+  if [[ -z $host && -t 0 ]]; then
+    read -rp "Host do Postgres: " host; read -rp "Porta [5432]: " porta; porta=${porta:-5432}
+    read -rp "Banco: " banco; read -rp "Usuário: " user
+  fi
+  [[ $host =~ ^[A-Za-z0-9][A-Za-z0-9.:-]{0,251}$ && $porta =~ ^[0-9]{1,5}$ && $banco =~ ^[A-Za-z0-9_.-]{1,63}$ && $user =~ ^[A-Za-z0-9_.-]{1,63}$ ]] \
+    || { echo "✗ host, porta, banco ou usuário inválido"; return 2; }
+  senha=${AUD_SENHA:-}
+  if [[ -z $senha ]]; then [[ -t 0 ]] || { echo "✗ senha: use AUD_SENHA ou rode num terminal"; return 2; }; read -rsp "Senha: " senha; echo; fi
+  ( umask 077
+    printf 'MODO=local\nAUD_HOST=%s\nAUD_PORTA=%s\nAUD_BANCO=%s\nAUD_USUARIO=%s\n' "$host" "$porta" "$banco" "$user" > "$CONF"
+    # .pgpass: ":" e "\" na senha precisam de escape.
+    senha=${senha//\\/\\\\}; senha=${senha//:/\\:}
+    printf '%s:%s:%s:%s:%s\n' "$host" "$porta" "$banco" "$user" "$senha" > "$PGPASS" )
+  le_conf
+  if ! printf 'select 1;\n' | sink 2>/tmp/omega-aud-erro.$$; then
+    echo "✗ não conectou: $(tail -n1 /tmp/omega-aud-erro.$$ | cut -c1-160)"; command rm -f -- "/tmp/omega-aud-erro.$$"; command rm -f -- "$CONF" "$PGPASS"; return 1
+  fi
+  command rm -f -- "/tmp/omega-aud-erro.$$"
+  printf '%s\n' "$ESQUEMA" | sink || { echo "✗ não consegui criar as tabelas"; return 1; }
+  echo "ok: auditoria no banco $banco em $host:$porta (tabelas criadas)"
+}
+
+cmd_registrar() {
+  local nome=${1:-} estado=${2:-} ini=${OMEGA_AUD_INICIO:-} fim=${OMEGA_AUD_FIM:-$(date +%s)} user=${OMEGA_AUD_USUARIO:-$(id -un)}
+  local sha=${OMEGA_AUD_HASH:-} log=${OMEGA_AUD_LOG:-} scr=${OMEGA_AUD_SCRIPT:-} dur t_log t_scr sql
+  [[ $nome =~ ^[A-Za-z0-9._-]+$ && -n $estado && $ini =~ ^[0-9]+$ ]] || exit 0
+  le_conf || exit 0            # sem banco configurado: não audita (o histórico local continua)
+  sleep 2                      # o tee do log fecha logo depois do fim do script
+  dur=$((fim - ini))
+  t_log=$(redigido "$log"); t_scr=$(redigido "$scr")
+  sql=$(mktemp "${TMPDIR:-/tmp}/omega-aud.XXXXXX"); TMPS+=("$sql"); chmod 600 "$sql"
+  {
+    printf "insert into execucoes (servidor,usuario,script,sha,inicio,fim,estado,duracao_s,saida) values ('%s','%s','%s','%s',to_timestamp(%s),to_timestamp(%s),'%s',%s," \
+      "$(q "$SRV")" "$(q "$user")" "$(q "$nome")" "$(q "$sha")" "$ini" "$fim" "$(q "$estado")" "$dur"
+    dq "$t_log"; printf ') on conflict do nothing;\n'
+    if [[ -s $t_scr && -n $sha ]]; then
+      printf "insert into scripts (servidor,nome,sha,conteudo) values ('%s','%s','%s'," "$(q "$SRV")" "$(q "$nome")" "$(q "$sha")"
+      dq "$t_scr"; printf ') on conflict do nothing;\n'
+    fi
+  } > "$sql"
+  if ! sink < "$sql" 2>/dev/null; then       # banco fora do ar: fica na fila e vai na próxima execução
+    mkdir -p "$FILA"; chmod 700 "$FILA"; cp "$sql" "$FILA/$(date +%s)-$nome.sql"; chmod 600 "$FILA/$(date +%s)-$nome.sql" 2>/dev/null
+    exit 0
+  fi
+  local f; for f in "$FILA"/*.sql; do [[ -f $f ]] && sink < "$f" 2>/dev/null && command rm -f -- "$f"; done
+  cmd_limpar_diario
+}
+
+cmd_aplicar() { le_conf || exit 1; sink; }
+cmd_consultar() { le_conf || exit 1; local s; s=$(cat); consulta "$s"; }
+
+retencao() { local d; d=$(consulta "select valor from config where chave='retencao_dias'" 2>/dev/null) || d=; [[ $d =~ ^[0-9]+$ ]] || d=90; echo "$d"; }
+
+cmd_status() {
+  local n ult dias fila
+  if ! le_conf; then echo "configurado=nao"; return 0; fi
+  n=$(consulta "select count(*) from execucoes" 2>/dev/null) || { echo "configurado=sim"; echo "banco=${C[AUD_HOST]:-ssh:${C[AUD_SSH]:-}}"; echo "erro=banco fora do ar"; return 0; }
+  ult=$(consulta "select coalesce(to_char(max(fim) at time zone 'America/Sao_Paulo','DD/MM HH24:MI'),'-') from execucoes")
+  dias=$(retencao); fila=$(find "$FILA" -name '*.sql' 2>/dev/null | wc -l)
+  echo "configurado=sim"
+  [[ ${C[MODO]} == ssh ]] && echo "banco=ssh:${C[AUD_SSH]}" || echo "banco=${C[AUD_HOST]}:${C[AUD_PORTA]}/${C[AUD_BANCO]}"
+  echo "execucoes=$n"; echo "ultima=$ult"; echo "retencao=$dias"; echo "fila=$fila"
+}
+
+cmd_reter() {
+  [[ ${1:-} =~ ^[0-9]{1,5}$ ]] || { echo "uso: reter <dias> (0 = para sempre)"; return 2; }
+  le_conf || { echo "✗ auditoria não configurada"; return 1; }
+  printf "insert into config (chave,valor) values ('retencao_dias','%s') on conflict (chave) do update set valor=excluded.valor;\n" "$1" | sink || return 1
+  echo "ok: retenção de $1 dias"
+}
+
+# Linhas do historico.log com mais de $1 dias saem (as sem data, de continuação, ficam).
+corta_historico() {
+  local dias=$1 lim t h=$SH/historico.log
+  [[ -f $h ]] || return 0
+  lim=$(date -d "-$dias days" +%s); t=$(mktemp "$SH/.historico.XXXXXX")
+  awk -v lim="$lim" '{ if (match($0, /^[0-9][0-9]\/[0-9][0-9]\/[0-9][0-9][0-9][0-9] [0-9:]+/)) {
+      split($1,d,"/"); split($2,h,":"); e=mktime(d[3]" "d[2]" "d[1]" "h[1]" "h[2]" "h[3]); if (e>0 && e<lim) next } print }' "$h" > "$t" \
+    && cat "$t" > "$h"; command rm -f -- "$t"
+}
+cmd_apagar() {
+  local alvo=${1:-} n
+  [[ $alvo == tudo || $alvo =~ ^[0-9]{1,5}$ ]] || { echo "uso: apagar <dias>|tudo"; return 2; }
+  if le_conf; then
+    if [[ $alvo == tudo ]]; then printf 'delete from execucoes; delete from scripts;\n' | sink || return 1
+    else printf "delete from execucoes where fim < now() - interval '%s days'; delete from scripts s where not exists (select 1 from execucoes e where e.servidor=s.servidor and e.script=s.nome and e.sha=s.sha);\n" "$alvo" | sink || return 1; fi
+  fi
+  if [[ $alvo == tudo ]]; then
+    find "$SH/logs" -maxdepth 1 -name '*.log' -delete 2>/dev/null; : > "$SH/historico.log" 2>/dev/null
+  else
+    find "$SH/logs" -maxdepth 1 -name '*.log' -mtime +"$alvo" -delete 2>/dev/null; corta_historico "$alvo"
+  fi
+  n=$(le_conf && consulta "select count(*) from execucoes" 2>/dev/null || echo "?")
+  echo "ok: apagado ($alvo); restam $n execuções no banco"
+}
+cmd_limpar() { local d; le_conf || return 0; d=$(retencao); (( d > 0 )) || { echo "retenção: para sempre"; return 0; }; cmd_apagar "$d"; }
+cmd_limpar_diario() {
+  local marca=$CFG/auditoria.limpeza
+  [[ -f $marca && -n $(find "$marca" -mmin -1200 2>/dev/null) ]] && return 0
+  cmd_limpar >/dev/null 2>&1; : > "$marca"
+}
+
+# Leva o que já existe (historico.log + logs) para o banco. Idempotente (índice único por servidor, script e início).
+# A redação de segredos roda UMA vez sobre uma cópia de todos os arquivos (o redigir.py varre os .env a cada chamada).
+cmd_importar() {
+  le_conf || { echo "✗ auditoria não configurada"; return 1; }
+  local tsv sql work linhas=0 ini fim nome user sha estado dur log f s b
+  tsv=$(mktemp "${TMPDIR:-/tmp}/omega-aud.XXXXXX"); TMPS+=("$tsv")
+  sql=$(mktemp "${TMPDIR:-/tmp}/omega-aud.XXXXXX"); TMPS+=("$sql"); chmod 600 "$sql"
+  work=$(mktemp -d "${TMPDIR:-/tmp}/omega-aud-dir.XXXXXX"); TMPS+=("$work"); chmod 700 "$work"; mkdir "$work/l" "$work/s"
+  # INÍCIO nome usuário sha  …  fim (OK|FALHOU(n)) nome dur log → ini|fim|nome|usuario|sha|estado|dur|log
+  awk '
+    function ep(s,   d,h) { split(substr(s,1,10),d,"/"); split(substr(s,12,8),h,":"); return mktime(d[3]" "d[2]" "d[1]" "h[1]" "h[2]" "h[3]) }
+    /^[0-9][0-9]\/[0-9][0-9]\/[0-9]{4} [0-9:]{8}  INÍCIO/ {
+      n=$4; ini[n]=ep($0); usr[n]=$5; s=$6; sub(/^sha:/,"",s); sha[n]=s; next }
+    /^[0-9][0-9]\/[0-9][0-9]\/[0-9]{4} [0-9:]{8}  (OK|FALHOU)/ {
+      n=$4; if (!(n in ini)) next
+      est=$3; d=$5; sub(/s$/,"",d); lg=$6; sub(/^log:/,"",lg)
+      printf "%s|%s|%s|%s|%s|%s|%s|%s\n", ini[n], ep($0), n, usr[n], sha[n], est, d, lg; delete ini[n] }' "$SH/historico.log" > "$tsv"
+  # 1) copia (cauda de 300 KB, sem NUL) de cada log e de cada script
+  while IFS='|' read -r ini fim nome user sha estado dur log; do
+    [[ -f $SH/$log ]] && tail -c 300000 "$SH/$log" | tr -d '\000' > "$work/l/$(basename "$log")"
+  done < "$tsv"
+  for f in "$SH"/arquivados/*.sh "$SH"/*.sh; do [[ -f $f ]] && tr -d '\000' < "$f" > "$work/s/$(basename "$f")"; done
+  # 2) uma passada de redação sobre tudo
+  python3 "$REDIGIR" "$work"/l/* "$work"/s/* >/dev/null 2>&1 || { echo "✗ a redação de segredos falhou: nada foi importado"; return 1; }
+  # 3) SQL
+  while IFS='|' read -r ini fim nome user sha estado dur log; do
+    [[ $nome =~ ^[A-Za-z0-9._-]+$ && $ini =~ ^[0-9]+$ && $fim =~ ^[0-9]+$ ]] || continue
+    [[ $dur =~ ^[0-9]+$ ]] || dur=$((fim - ini))
+    f=$work/l/${log##*/}; [[ -n $log && -f $f ]] || { f=$work/vazio; : > "$f"; }
+    printf "insert into execucoes (servidor,usuario,script,sha,inicio,fim,estado,duracao_s,saida) values ('%s','%s','%s','%s',to_timestamp(%s),to_timestamp(%s),'%s',%s," \
+      "$(q "$SRV")" "$(q "$user")" "$(q "$nome")" "$(q "$sha")" "$ini" "$fim" "$(q "$estado")" "$dur" >> "$sql"
+    dq "$f" >> "$sql"; printf ') on conflict do nothing;\n' >> "$sql"
+    linhas=$((linhas + 1))
+  done < "$tsv"
+  for f in "$SH"/arquivados/*.sh "$SH"/*.sh; do
+    [[ -f $f ]] || continue
+    s=$(sha256sum "$f" | cut -c1-12); b=$(basename "$f" .sh); b=${b%-[0-9]*-[0-9]*}
+    [[ $b =~ ^[A-Za-z0-9._-]+$ ]] || continue
+    printf "insert into scripts (servidor,nome,sha,conteudo) values ('%s','%s','%s'," "$(q "$SRV")" "$(q "$b")" "$s" >> "$sql"
+    dq "$work/s/$(basename "$f")" >> "$sql"; printf ') on conflict do nothing;\n' >> "$sql"
+  done
+  sink < "$sql" || { echo "✗ a importação falhou (nada foi gravado)"; return 1; }
+  echo "ok: $linhas execuções importadas de $SH/historico.log"
+}
+
+acao=${1:-}; shift || true
+case $acao in
+  configurar) cmd_configurar "$@" ;;
+  registrar) cmd_registrar "$@" ;;
+  aplicar) cmd_aplicar ;;
+  consultar) cmd_consultar ;;
+  status) cmd_status ;;
+  reter) cmd_reter "$@" ;;
+  apagar) cmd_apagar "$@" ;;
+  limpar) le_conf && cmd_limpar ;;
+  importar) cmd_importar ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
