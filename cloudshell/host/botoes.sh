@@ -63,8 +63,9 @@ case $acao in
     # User14 do tmux.conf, digitada pelo botão ▦. Mandado só ao navegador que pediu.
     sock=${2:-} tty=${3:-} s=${4:-}
     sock_ok "$sock" && sessao_ok "$s" || exit 0
-    dados=$(tmux -S "$sock" list-windows -t "=$s" -F '#{window_id}|#{window_name}|#{window_active}' 2>/dev/null |
-      jq -Rcn '{tipo: "divisao", a: [inputs | split("|") | select(.[0] | test("^@[0-9]{1,6}$")) | {id: (.[0] | ltrimstr("@")), n: .[1], ativa: (.[2] == "1")}]}' | base64 -w0) || exit 0
+    dados=$(tmux -S "$sock" list-windows -t "=$s" -F '#{window_id}|#{window_name}|#{window_active}|#{@omega_ia}|#{@cor}|#{@aba_nome}' 2>/dev/null |
+      jq -Rcn '{tipo: "divisao", a: [inputs | split("|") | select(.[0] | test("^@[0-9]{1,6}$")) |
+        {id: (.[0] | ltrimstr("@")), n: .[1], ativa: (.[2] == "1"), ia: (.[3] // ""), cor: ((.[4] // "") | select(test("^#[0-9a-fA-F]{3,8}$")) // ""), nome: (.[5:] | join("|"))}]}' | base64 -w0) || exit 0
     envia "$tty" "$dados" ;;
   esconde)
     # Troca de aba (27/10/2026): além de tirar os botões, diz à página qual aba ficou ativa — na omega e na sh ela

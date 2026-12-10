@@ -66,6 +66,11 @@
     '#cs-dp label span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '#cs-dp label em{font-style:normal;font-size:10.5px;color:rgba(242,242,247,.5)}',
     '#cs-dp .sep{margin:6px 10px 2px;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:rgba(242,242,247,.45)}',
+    '#cs-dp .srv{display:flex;align-items:center;gap:8px;margin:8px 8px 2px;font-size:11px;font-weight:600;color:#b388ff;letter-spacing:.03em}',
+    '#cs-dp .srv img,#cs-dv .cab img{height:20px;max-width:46px;object-fit:contain;flex:none}',
+    '#cs-dp .srv i,#cs-dv .cab i{font-style:normal;width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.12);display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex:none}',
+    '#cs-dp label .pt{width:9px;height:9px;border-radius:50%;flex:none;background:rgba(255,255,255,.2)}',
+    '#cs-dp label .ia{flex:none;width:20px;text-align:center}',
     '#cs-dp .jeito{display:flex;gap:6px;align-items:center;margin-bottom:12px;font-size:12px;color:rgba(242,242,247,.6)}',
     '#cs-dp .jeito button.sel{background:rgba(179,136,255,.3);border-color:rgba(179,136,255,.8)}',
     '#cs-dp .rod{display:flex;gap:8px;justify-content:flex-end}',
@@ -92,6 +97,27 @@
 
   function novoId() { contador++; return 'd' + contador + Math.random().toString(36).slice(2, 5); }
 
+  // Servidor da aba pelo prefixo do nome da janela (o mesmo da barra de abas do tmux): logo e nome do servidor.
+  var SERVIDORES = [
+    ['awlsrv', 'awlsrv', 'awlsrv'], ['bf', 'srv2', 'srv2'],
+    ['mac', 'mac', 'mac'], ['pdv', 'pdv-casadecarnes', 'PDV Casa de Carnes']
+  ];
+  var IA = { claude: '🤖', gemini: '✨', terminal: '💻' };
+  function servidorDe(nome) {
+    for (var i = 0; i < SERVIDORES.length; i++) if (nome.indexOf(SERVIDORES[i][0] + '-') === 0) return SERVIDORES[i];
+    return null;
+  }
+  function rotuloDe(a) {
+    if (a.nome) return a.nome;
+    var sv = servidorDe(a.n);
+    return sv ? a.n.slice(sv[0].length + 1) : a.n;
+  }
+  function logoEl(sv) {
+    var src = sv && window.csLogos && window.csLogos[sv[1]];
+    if (src) { var im = document.createElement('img'); im.src = src; im.alt = sv[2]; return im; }
+    var i = document.createElement('i'); i.textContent = sv ? sv[2].charAt(0).toUpperCase() : 'Ω'; return i;
+  }
+
   // ---------- painéis ----------
   function desenhaGrade() {
     var n = paineis.length, cols, rows;
@@ -106,19 +132,20 @@
     botao.classList.toggle('on', vista.classList.contains('on'));
   }
 
-  function criaPainel(aba, nome) {
+  function criaPainel(aba, nome, sv) {
     var id = novoId();
     var el = document.createElement('div'); el.className = 'pn';
     var cab = document.createElement('div'); cab.className = 'cab';
     var nm = document.createElement('span'); nm.textContent = nome;
+    var lg = logoEl(sv);
     var tr = document.createElement('button'); tr.type = 'button'; tr.textContent = '⇄'; tr.title = 'Trocar a aba deste painel';
     var x = document.createElement('button'); x.type = 'button'; x.textContent = '✕'; x.title = 'Tirar este painel';
     var fr = document.createElement('iframe');
     fr.title = 'Painel ' + nome;
     fr.setAttribute('allow', 'clipboard-read; clipboard-write');
     fr.src = '/?painel=' + id + '&aba=' + aba;
-    cab.appendChild(nm); cab.appendChild(tr); cab.appendChild(x); el.appendChild(cab); el.appendChild(fr);
-    var p = { aba: aba, nome: nome, id: id, el: el, fr: fr };
+    cab.appendChild(lg); cab.appendChild(nm); cab.appendChild(tr); cab.appendChild(x); el.appendChild(cab); el.appendChild(fr);
+    var p = { aba: aba, nome: nome, sv: sv, id: id, el: el, fr: fr };
     x.addEventListener('click', function () { tira(p); });
     tr.addEventListener('click', function () { modo = p; pede(); });
     cab.addEventListener('click', function () { try { fr.contentWindow.focus(); } catch (e) {} });
@@ -148,7 +175,11 @@
     if (v === 'n') return 'nova aba · terminal';
     if (v === 's') return 'nova sessão';
     var a = abasDaVez.filter(function (x) { return x.id === v; })[0];
-    return a ? a.n : 'aba ' + v;
+    return a ? rotuloDe(a) : 'aba ' + v;
+  }
+  function svDe(v) {
+    var a = abasDaVez.filter(function (x) { return x.id === v; })[0];
+    return a ? servidorDe(a.n) : null;
   }
 
   function atualizaOk() {
@@ -161,11 +192,17 @@
       b.classList.toggle('sel', b.getAttribute('data-j') === jeito);
     });
   }
-  function linha(valor, texto, nota, marcada) {
+  function linha(valor, texto, nota, marcada, a) {
     var lb = document.createElement('label');
     var rd = document.createElement('input'); rd.type = 'radio'; rd.name = 'cs-dv-aba'; rd.value = valor; rd.checked = !!marcada;
+    lb.appendChild(rd);
+    if (a) {
+      var ic = document.createElement('span'); ic.className = 'ia'; ic.textContent = IA[a.ia] || '▫️';
+      var pt = document.createElement('span'); pt.className = 'pt'; if (a.cor) pt.style.background = a.cor;
+      lb.appendChild(ic); lb.appendChild(pt);
+    }
     var sp = document.createElement('span'); sp.textContent = texto;
-    lb.appendChild(rd); lb.appendChild(sp);
+    lb.appendChild(sp);
     if (nota) { var em = document.createElement('em'); em.textContent = nota; lb.appendChild(em); }
     rd.addEventListener('change', atualizaOk);
     lb.addEventListener('dblclick', function () { rd.checked = true; atualizaOk(); confirma(); });
@@ -183,12 +220,25 @@
     var atual = abas.filter(function (a) { return a.ativa; })[0];
     if (!vista.classList.contains('on') && atual) emUso.push(atual.id);
     var marcou = false;
-    sec('Abas abertas');
-    abas.forEach(function (a) {
-      var uso = emUso.indexOf(a.id) >= 0;
-      var m = !marcou && !uso && !(modo && modo.aba === a.id);
-      if (m) marcou = true;
-      linha(a.id, a.n, a.ativa ? 'aberta agora' : (uso ? 'já num painel' : ''), m);
+    // Abas por servidor, cada grupo com o logo dele; as fixas (omega, sh, conselho) e as sem prefixo em "OmegaShell".
+    var grupos = [];
+    SERVIDORES.concat([[null, null, 'OmegaShell']]).forEach(function (sv) {
+      var itens = abas.filter(function (a) {
+        var s2 = servidorDe(a.n);
+        return sv[0] ? (s2 && s2[0] === sv[0]) : !s2;
+      });
+      if (itens.length) grupos.push([sv, itens]);
+    });
+    grupos.forEach(function (g) {
+      var h = document.createElement('div'); h.className = 'srv';
+      h.appendChild(logoEl(g[0][0] ? g[0] : null)); h.appendChild(document.createTextNode(g[0][2]));
+      listaEl.appendChild(h);
+      g[1].forEach(function (a) {
+        var uso = emUso.indexOf(a.id) >= 0;
+        var m = !marcou && !uso && !(modo && modo.aba === a.id);
+        if (m) marcou = true;
+        linha(a.id, rotuloDe(a), a.ativa ? 'aberta agora' : (uso ? 'já num painel' : ''), m, a);
+      });
     });
     sec('Abrir uma nova');
     linha('n', '➕ Nova aba — terminal', 'shell novo', !marcou);
@@ -210,7 +260,7 @@
     var v = c.value, nome = nomeDe(v);
     if (modo) {
       var velho = modo, i = paineis.indexOf(velho);
-      var novo = criaPainel(v, nome);
+      var novo = criaPainel(v, nome, svDe(v));
       paineis[i] = novo;
       grade.replaceChild(novo.el, velho.el);
       foca(novo);
@@ -218,10 +268,10 @@
       if (!vista.classList.contains('on')) {
         // 1ª divisão: o painel 1 é a aba que estava na tela.
         var atual = abasDaVez.filter(function (a) { return a.ativa; })[0] || abasDaVez[0];
-        if (atual) { var p1 = criaPainel(atual.id, atual.n); paineis.push(p1); grade.appendChild(p1.el); }
+        if (atual) { var p1 = criaPainel(atual.id, rotuloDe(atual), servidorDe(atual.n)); paineis.push(p1); grade.appendChild(p1.el); }
         vista.classList.add('on');
       }
-      var pn = criaPainel(v, nome);
+      var pn = criaPainel(v, nome, svDe(v));
       paineis.push(pn); grade.appendChild(pn.el);
       foca(pn);
     }
@@ -245,7 +295,7 @@
     if (!m || m.tipo !== 'divisao' || !Array.isArray(m.a)) return;
     clearTimeout(espera); espera = null;
     modo = modo && paineis.indexOf(modo) >= 0 ? modo : null;
-    abreSeletor(m.a.map(function (a) { return { id: String(a.id), n: String(a.n), ativa: !!a.ativa }; }));
+    abreSeletor(m.a.map(function (a) { return { id: String(a.id), n: String(a.n), ativa: !!a.ativa, ia: String(a.ia || ''), cor: String(a.cor || ''), nome: String(a.nome || '') }; }));
   }
   window.addEventListener('cs-menu', function (ev) { recebeLista(ev.detail); });
   window.addEventListener('message', function (ev) {
