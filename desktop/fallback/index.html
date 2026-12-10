@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OmegaShell</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b0b14; color: #ece6f5; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+    main { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; text-align: center; padding: 24px; box-sizing: border-box; }
+    img { width: 96px; height: 96px; border-radius: 22px; }
+    p { margin: 0; color: #b9aed0; max-width: 420px; line-height: 1.45; }
+    .erro { display: none; }
+    .sem-rede .erro { display: block; }
+    .sem-rede .carregando { display: none; }
+    button { background: #7c4dff; color: #fff; border: 0; border-radius: 10px; padding: 10px 22px; font-size: 15px; cursor: pointer; }
+    button:hover { background: #9370ff; }
+    .ponto { display: inline-block; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: #d0b3ff; animation: pisca 1.2s infinite; }
+    .ponto:nth-child(2) { animation-delay: .2s; } .ponto:nth-child(3) { animation-delay: .4s; }
+    @keyframes pisca { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+  </style>
+</head>
+<body>
+  <!--
+    Página local do app (desktop/fallback): a primeira coisa que a janela mostra. Confere se o OmegaShell responde e só
+    então abre omegashell.astralwavelabel.com. Sem rede, explica e tenta de novo sozinha, no lugar da página de erro do
+    navegador embutido. O OmegaShell não funciona sem rede: as sessões rodam nos servidores.
+  -->
+  <main id="tela">
+    <img src="logo.png" alt="OmegaShell">
+    <div class="carregando"><span class="ponto"></span><span class="ponto"></span><span class="ponto"></span></div>
+    <div class="erro">
+      <p><strong>Sem conexão com o OmegaShell.</strong></p>
+      <p>Confira a internet deste Mac. O app tenta de novo sozinho a cada 10 segundos.</p>
+      <p style="margin-top:14px"><button id="tentar" type="button">Tentar agora</button></p>
+    </div>
+  </main>
+  <script>
+    const SISTEMA = 'https://omegashell.astralwavelabel.com';
+    const tela = document.getElementById('tela');
+    let espera = null;
+
+    async function tentar() {
+      clearTimeout(espera);
+      tela.classList.remove('sem-rede');
+      const controle = new AbortController();
+      const limite = setTimeout(() => controle.abort(), 6000);
+      try {
+        await fetch(SISTEMA + '/', { mode: 'no-cors', cache: 'no-store', signal: controle.signal });
+        location.replace(SISTEMA + '/');
+      } catch {
+        tela.classList.add('sem-rede');
+        espera = setTimeout(tentar, 10000);
+      } finally {
+        clearTimeout(limite);
+      }
+    }
+
+    document.getElementById('tentar').addEventListener('click', tentar);
+    tentar();
+  </script>
+</body>
+</html>

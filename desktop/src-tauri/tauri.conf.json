@@ -1,0 +1,35 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OmegaShell",
+  "version": "0.1.0",
+  "identifier": "com.astralwave.omegashell",
+  "build": {
+    "frontendDist": "../fallback"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["dmg", "app"],
+    "publisher": "Astral Wave",
+    "copyright": "Astral Wave",
+    "category": "DeveloperTool",
+    "shortDescription": "OmegaShell no Mac",
+    "longDescription": "Janela própria do OmegaShell (omegashell.astralwavelabel.com) no Mac, com atalhos ⌘.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "signingIdentity": "-"
+    }
+  }
+}
