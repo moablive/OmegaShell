@@ -545,10 +545,10 @@
     tag('b', null, conf ? 'Banco configurado' : 'Banco ainda não configurado', tx);
     tag('span', conf ? 'ok' : 'sem', conf ? (det[0] || '…') + ' · ' + (det[1] || '?') + ' execuções · última ' + (det[2] || '-') + (det[4] && det[4] !== '0' ? ' · ' + det[4] + ' na fila' : '') : 'sem banco, os scripts só ficam no histórico local', tx);
     p.insertBefore(box, aud.fim);
-    if (conf) {
-      aud.ret.value = det[3] || '90';
-      aud.cfg.style.display = 'none'; aud.ajuste.style.display = 'block';
-    } else { aud.cfg.style.display = 'block'; aud.ajuste.style.display = 'none'; }
+    if (conf && !aud.trocar) {
+      if (document.activeElement !== aud.ret) aud.ret.value = det[3] || '90';
+      aud.cfg.style.display = 'none'; aud.ajuste.style.display = 'block'; aud.salva.style.display = 'none'; aud.troca.style.display = '';
+    } else { aud.cfg.style.display = 'block'; aud.ajuste.style.display = conf ? 'block' : 'none'; aud.salva.style.display = ''; aud.troca.style.display = 'none'; }
   }
   function pedeAuditoria(auto) {
     fechaNome(); fechaContas(); fechaAud(false);
@@ -574,29 +574,38 @@
     sv.addEventListener('click', function (ev) { ev.preventDefault(); var d = ri.value.trim(); if (!/^\d{1,5}$/.test(d)) return; aud.pediu = 1; digita('ur' + d + '\r'); });
     var la = tag('label', null, 'Apagar o histórico com mais de quantos dias?', aj), ai = tag('input', null, null, la); ai.type = 'text'; ai.inputMode = 'numeric'; ai.value = '30';
     var ba = tag('div', 'bts', null, aj);
-    [['🗑 Apagar mais antigos', function () { var d = ai.value.trim(); if (!/^\d{1,5}$/.test(d)) return;
-        if (confirm('Apagar do banco e dos logs deste servidor tudo com mais de ' + d + ' dias? Não volta.')) { aud.pediu = 1; digita('ux' + d + '\r'); } }],
-     ['🗑 Apagar tudo', function () { if (confirm('Apagar TODO o histórico de auditoria (banco e logs deste servidor)? Não volta.')) { aud.pediu = 1; digita('uxtudo\r'); } }]].forEach(function (x) {
+    var pend = null;
+    function confirma(rot, btn, txt, acao) {
+      if (pend && pend.rot === rot) { clearTimeout(pend.t); btn.textContent = rot; pend = null; aud.pediu = 1; acao(); return; }
+      if (pend) { clearTimeout(pend.t); pend.btn.textContent = pend.rot; }
+      btn.textContent = '⚠ Clique de novo: ' + txt;
+      pend = { rot: rot, btn: btn, t: setTimeout(function () { btn.textContent = rot; pend = null; }, 6000) };
+    }
+    [['🗑 Apagar mais antigos', function (b2) { var d = ai.value.trim(); if (!/^\d{1,5}$/.test(d)) return;
+        confirma('🗑 Apagar mais antigos', b2, 'apaga com mais de ' + d + ' dias (não volta)', function () { digita('ux' + d + '\r'); }); }],
+     ['🗑 Apagar tudo', function (b2) { confirma('🗑 Apagar tudo', b2, 'apaga TODO o histórico (não volta)', function () { digita('uxtudo\r'); }); }]].forEach(function (x) {
       var b2 = tag('button', null, x[0], ba); b2.type = 'button';
-      b2.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[1](); });
+      b2.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[1](b2); });
     });
     var bts = aud.fim;
     var b3 = [['canc', auto ? 'Agora não' : '✕ Fechar', function () {
         if (auto) { try { localStorage.setItem('omega-aud-visto', '1'); } catch (er) { } audVisto = true; }
         fechaAud(true); }],
-      ['ok', '✓ Salvar e testar', function () {
+      ['ok salvar', '✓ Salvar e testar', function () {
         var host = campos.host.value.trim(), porta = campos.porta.value.trim() || '5432', banco = campos.banco.value.trim(), us = campos.usuario.value.trim(), sn = campos.senha.value;
         if (!/^[A-Za-z0-9][A-Za-z0-9.:-]{0,251}$/.test(host)) { e.textContent = 'host inválido'; return; }
         if (!/^\d{1,5}$/.test(porta)) { e.textContent = 'porta inválida'; return; }
         if (!/^[A-Za-z0-9_.-]{1,63}$/.test(banco) || !/^[A-Za-z0-9_.-]{1,63}$/.test(us)) { e.textContent = 'banco ou usuário inválido'; return; }
         if (!sn) { e.textContent = 'informe a senha'; return; }
         var b64 = btoa(unescape(encodeURIComponent(sn)));
-        campos.senha.value = ''; e.textContent = 'testando a conexão…'; aud.pediu = 1;
+        campos.senha.value = ''; e.textContent = 'testando a conexão…'; aud.pediu = 1; aud.trocar = false;
         digita('uc ' + [host, porta, banco, us, b64].join('|') + '\r');
       }]];
-    b3.forEach(function (x) { var bt = tag('button', x[0], x[1], bts); bt.type = 'button'; bt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[2](); }); });
+    b3.forEach(function (x) { var bt = tag('button', x[0], x[1], bts); bt.type = 'button'; if (x[0] === 'ok salvar') aud.salva = bt; bt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[2](); }); });
     modal.addEventListener('mousedown', function (ev) { if (ev.target === modal) { ev.preventDefault(); fechaAud(true); } });
     p.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Escape') { ev.preventDefault(); fechaAud(true); } });
+    var tb = tag('button', null, '✎ Trocar de banco', bts); tb.type = 'button'; aud.troca = tb; tb.style.display = 'none';
+    tb.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); aud.trocar = true; pintaAuditoria(); });
     pintaAuditoria();
     digita('ua\r');
   }

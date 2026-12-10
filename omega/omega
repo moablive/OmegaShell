@@ -1267,12 +1267,14 @@ menu() {
     # ＋ Novo servidor (os) e o ícone dele (oi): a página digita a linha, o omega testa o ssh e grava.
     # 🧾 Auditoria: ua abre (consulta o banco), uc configura, ur<dias> retenção, ux<dias|tudo> apaga, uz fecha.
     if [[ $ESC =~ ^[uU]([acrxzACRXZ])\ ?(.*)$ ]]; then
-      case ${BASH_REMATCH[1],,} in
+      # BASH_REMATCH some a cada [[ =~ ]]: guarda antes de validar (ur e ux perdiam o número e davam "uso:").
+      local u_op=${BASH_REMATCH[1],,} u_arg=${BASH_REMATCH[2]}
+      case $u_op in
         a) AUD_ABRE=1 ;;
         z) AUD_ABRE='' ;;
-        c) audit_configura "${BASH_REMATCH[2]}"; AUD_ABRE=1 ;;
-        r) [[ ${BASH_REMATCH[2]} =~ ^[0-9]{1,5}$ ]] && audit_msg "$(omega-auditoria reter "${BASH_REMATCH[2]}" 2>&1)" || MENU_MSG="✗ dias inválidos" ; AUD_ABRE=1 ;;
-        x) [[ ${BASH_REMATCH[2]} =~ ^([0-9]{1,5}|tudo)$ ]] && audit_msg "$(omega-auditoria apagar "${BASH_REMATCH[2]}" 2>&1)" || MENU_MSG="✗ valor inválido"; AUD_ABRE=1 ;;
+        c) audit_configura "$u_arg"; AUD_ABRE=1 ;;
+        r) if [[ $u_arg =~ ^[0-9]{1,5}$ ]]; then audit_msg "$(omega-auditoria reter "$u_arg" 2>&1)"; else MENU_MSG="✗ dias inválidos"; fi; AUD_ABRE=1 ;;
+        x) if [[ $u_arg =~ ^([0-9]{1,5}|tudo)$ ]]; then audit_msg "$(omega-auditoria apagar "$u_arg" 2>&1)"; else MENU_MSG="✗ valor inválido"; fi; AUD_ABRE=1 ;;
       esac
       continue
     fi
