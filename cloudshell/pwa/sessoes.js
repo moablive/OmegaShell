@@ -10,7 +10,7 @@
 // (28/10/2026, pedido do dono): Esc abre a página inicial e o ⌥ Tab abre os botões por cima desta tela.
 //
 // Logo do servidor: /servidores/<nome>.svg ou .png (pwa/servidores/, nome em minúsculas: awlsrv,
-// srvbonatoeferraz, mac). Sem arquivo, fica o espaço tracejado com a inicial.
+// srv2, mac). Sem arquivo, fica o espaço tracejado com a inicial.
 (function () {
   'use strict';
 
@@ -53,7 +53,7 @@
     'overflow:hidden;background:rgba(255,255,255,.04);border:1.5px dashed rgba(179,136,255,.45);',
     'font:700 22px system-ui,sans-serif;color:rgba(179,136,255,.8)}',
     // Com logo (27/10/2026): fundo escuro (os logos da Astral Wave e da Sul são brancos) e largura livre até 132 px,
-    // para logo comprido (Sul Alimentos) não ficar minúsculo num quadrado.
+    // para logo comprido (cliente) não ficar minúsculo num quadrado.
     '#css .logo.tem{width:auto;min-width:56px;max-width:132px;padding:8px 10px;box-sizing:border-box;',
     'border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06)}',
     '#css .logo img{height:100%;width:auto;max-width:112px;object-fit:contain}',
@@ -376,6 +376,9 @@
       var nv = tag('button', 'novo', '＋ Novo servidor', w); nv.type = 'button';
       nv.addEventListener('mousedown', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
       nv.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); pedeServidor(); });
+      var au = tag('button', 'novo', '🧾 Auditoria dos scripts', w); au.type = 'button';
+      au.addEventListener('mousedown', function (ev) { ev.preventDefault(); ev.stopPropagation(); });
+      au.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); pedeAuditoria(false); });
     }
     function cartoes(c, itens) {
       if (!itens.length) return;
@@ -525,6 +528,85 @@
     digita('oc' + b.n + '\r');
   }
 
+  // 🧾 Auditoria dos scripts (10/12/2026): cada ~/sh que roda vira uma linha no Postgres que a PESSOA configura aqui (nada de
+  // auditoria no git). Janela: banco (host, porta, banco, usuário, senha), retenção em dias e apagar log. A senha vai em
+  // base64 na linha "uc" e só o omega-auditoria a grava (arquivo 600). Na 1ª abertura sem banco a janela abre sozinha.
+  var aud = null, audVisto = false;
+  try { audVisto = localStorage.getItem('omega-aud-visto') === '1'; } catch (e) { audVisto = false; }
+  function fechaAud(manda) { if (aud) { aud.el.remove(); aud = null; if (modal) modal = null; if (manda) digita('uz\r'); } if (t) t.focus(); }
+  function audItem() { return menu && menu.i && menu.i.filter(function (x) { return x.e === 'audit'; })[0]; }
+  function pintaAuditoria() {
+    if (!aud) return;
+    var it = audItem(), p = aud.p, det = it && it.d ? it.d.split(';') : [], conf = it && it.r === 'sim';
+    p.querySelectorAll('.dyn').forEach(function (n) { n.remove(); });
+    var av = menu && menu.i && menu.i.filter(function (x) { return x.e === 'aviso'; })[0];
+    if (av && av.r && aud.pediu) { var m = tag('div', 'erro dyn', av.r, p); p.insertBefore(m, aud.fim); }
+    var box = tag('div', 'lin dyn', null, p), tx = tag('div', null, null, box);
+    tag('b', null, conf ? 'Banco configurado' : 'Banco ainda não configurado', tx);
+    tag('span', conf ? 'ok' : 'sem', conf ? (det[0] || '…') + ' · ' + (det[1] || '?') + ' execuções · última ' + (det[2] || '-') + (det[4] && det[4] !== '0' ? ' · ' + det[4] + ' na fila' : '') : 'sem banco, os scripts só ficam no histórico local', tx);
+    p.insertBefore(box, aud.fim);
+    if (conf) {
+      aud.ret.value = det[3] || '90';
+      aud.cfg.style.display = 'none'; aud.ajuste.style.display = 'block';
+    } else { aud.cfg.style.display = 'block'; aud.ajuste.style.display = 'none'; }
+  }
+  function pedeAuditoria(auto) {
+    fechaNome(); fechaContas(); fechaAud(false);
+    modal = tag('div', 'nmv', null, raiz);
+    var p = tag('div', 'p form', null, modal), campos = {};
+    aud = { el: modal, p: p };
+    tag('div', 't', 'Auditoria dos scripts', p);
+    if (auto) tag('div', 'ajuda', 'Os scripts ~/sh deste servidor ainda não têm onde guardar a auditoria. Informe o seu Postgres: cada execução (script, estado, duração e saída, sem segredos) vira uma linha lá. Nada vai para o git.', p);
+    aud.fim = tag('div', 'bts', null, p);
+    // formulário do banco
+    var cfg = tag('div', null, null, p); aud.cfg = cfg;
+    function campo(k, rot, val, tipo, pai) { var l = tag('label', null, rot, pai || cfg), i = tag('input', null, null, l); i.type = tipo || 'text'; i.value = val || ''; i.spellcheck = false; i.autocomplete = 'off'; campos[k] = i; return i; }
+    var par = tag('div', 'dois', null, cfg);
+    campo('host', 'Host do Postgres', '', 'text', par); campo('porta', 'Porta', '5432', 'text', par);
+    campo('banco', 'Banco', 'omega_auditoria'); campo('usuario', 'Usuário', ''); campo('senha', 'Senha', '', 'password');
+    tag('div', 'ajuda', 'Crie o banco e o usuário antes (ex.: CREATE ROLE ... ; CREATE DATABASE ...). O OmegaShell cria só as tabelas e guarda a senha em arquivo 600 no servidor.', cfg);
+    var e = tag('div', 'erro', '', cfg);
+    // retenção e apagar
+    var aj = tag('div', null, null, p); aj.style.display = 'none'; aud.ajuste = aj;
+    var lr = tag('label', null, 'Guardar o histórico por quantos dias? (0 = para sempre)', aj), ri = tag('input', null, null, lr); ri.type = 'text'; ri.inputMode = 'numeric'; aud.ret = ri;
+    var br = tag('div', 'bts', null, aj);
+    var sv = tag('button', 'ok', '✓ Salvar retenção', br); sv.type = 'button';
+    sv.addEventListener('click', function (ev) { ev.preventDefault(); var d = ri.value.trim(); if (!/^\d{1,5}$/.test(d)) return; aud.pediu = 1; digita('ur' + d + '\r'); });
+    var la = tag('label', null, 'Apagar o histórico com mais de quantos dias?', aj), ai = tag('input', null, null, la); ai.type = 'text'; ai.inputMode = 'numeric'; ai.value = '30';
+    var ba = tag('div', 'bts', null, aj);
+    [['🗑 Apagar mais antigos', function () { var d = ai.value.trim(); if (!/^\d{1,5}$/.test(d)) return;
+        if (confirm('Apagar do banco e dos logs deste servidor tudo com mais de ' + d + ' dias? Não volta.')) { aud.pediu = 1; digita('ux' + d + '\r'); } }],
+     ['🗑 Apagar tudo', function () { if (confirm('Apagar TODO o histórico de auditoria (banco e logs deste servidor)? Não volta.')) { aud.pediu = 1; digita('uxtudo\r'); } }]].forEach(function (x) {
+      var b2 = tag('button', null, x[0], ba); b2.type = 'button';
+      b2.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[1](); });
+    });
+    var bts = aud.fim;
+    var b3 = [['canc', auto ? 'Agora não' : '✕ Fechar', function () {
+        if (auto) { try { localStorage.setItem('omega-aud-visto', '1'); } catch (er) { } audVisto = true; }
+        fechaAud(true); }],
+      ['ok', '✓ Salvar e testar', function () {
+        var host = campos.host.value.trim(), porta = campos.porta.value.trim() || '5432', banco = campos.banco.value.trim(), us = campos.usuario.value.trim(), sn = campos.senha.value;
+        if (!/^[A-Za-z0-9][A-Za-z0-9.:-]{0,251}$/.test(host)) { e.textContent = 'host inválido'; return; }
+        if (!/^\d{1,5}$/.test(porta)) { e.textContent = 'porta inválida'; return; }
+        if (!/^[A-Za-z0-9_.-]{1,63}$/.test(banco) || !/^[A-Za-z0-9_.-]{1,63}$/.test(us)) { e.textContent = 'banco ou usuário inválido'; return; }
+        if (!sn) { e.textContent = 'informe a senha'; return; }
+        var b64 = btoa(unescape(encodeURIComponent(sn)));
+        campos.senha.value = ''; e.textContent = 'testando a conexão…'; aud.pediu = 1;
+        digita('uc ' + [host, porta, banco, us, b64].join('|') + '\r');
+      }]];
+    b3.forEach(function (x) { var bt = tag('button', x[0], x[1], bts); bt.type = 'button'; bt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[2](); }); });
+    modal.addEventListener('mousedown', function (ev) { if (ev.target === modal) { ev.preventDefault(); fechaAud(true); } });
+    p.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Escape') { ev.preventDefault(); fechaAud(true); } });
+    pintaAuditoria();
+    digita('ua\r');
+  }
+  // 1ª abertura sem banco: oferece a configuração uma vez (o "Agora não" guarda a escolha neste navegador).
+  function ofereceAuditoria() {
+    if (aud || audVisto || modal) return;
+    var it = audItem();
+    if (it && it.r === 'nao') pedeAuditoria(true);
+  }
+
   // ＋ Novo servidor: nome, usuário, endereço, porta, caminho da chave privada que a pessoa JÁ gerou (o OmegaShell não gera
   // chave, e a chave nunca passa pela página: só o caminho dela neste servidor) e ícone opcional. Digita "os <campos>"
   // no omega, que testa o ssh e grava; o ícone vai depois, quando o servidor aparece na tela (oi <id> <data URI>).
@@ -668,6 +750,7 @@
     if (!menu || menu.id !== m.id) sel = 0;                        // outra tela: começa no primeiro
     menu = m;
     if (contas) pintaContas();
+    if (aud) pintaAuditoria(); else ofereceAuditoria();
     var n = sessoes().length;
     if (sel >= n) sel = n - 1;
     if (sel < 0 && n) sel = 0;

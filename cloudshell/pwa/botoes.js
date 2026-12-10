@@ -336,14 +336,14 @@
     painel.appendChild(tt);
     var grupos = [], ult = null;
     menu.i.forEach(function (it, n) {
-      if (it.e === 'servidor' || it.e === 'aviso') return;   // cabeçalho de servidor e aviso: só a tela de Sessões desenha
+      if (it.e === 'servidor' || it.e === 'aviso' || it.e === 'conta' || it.e === 'audit') return;   // cabeçalho de servidor e aviso: só a tela de Sessões desenha
       if (!ult || ult.g !== it.g) { ult = { g: it.g, n: [] }; grupos.push(ult); }
       ult.n.push(n);
     });
     grupos.forEach(function (gr) {
       if (gr.g && grupos.length > 1) {
         var g = document.createElement('div'); g.className = 'g'; painel.appendChild(g);
-        // Grupo que é um servidor (awlsrv, srvbonatoeferraz, mac; "· ↻ reutilizáveis" e "(root)" também): logo antes do nome.
+        // Grupo que é um servidor (awlsrv, srv2, mac; "· ↻ reutilizáveis" e "(root)" também): logo antes do nome.
         logoServidor(g, gr.g.replace(/ · ↻ reutilizáveis$/, '').replace(/ \(.*\)$/, ''), 22, true);
         g.appendChild(document.createTextNode(gr.g));
       }
@@ -660,7 +660,7 @@
   // marca uma caixa com a cor de fundo da célula e o logo oficial (logos.js) ou o da IA (ICONE). A caixa não
   // recebe mouse: clique, arrasto e menu da barra continuam indo para o tmux. Em terminal comum ficam os emojis.
   // Redesenha quando o xterm pinta a 1ª linha (onRender) ou muda de tamanho; igual ao anterior = nada a fazer.
-  var MARCA = { '🌊': ['srv', 'awlsrv', 5], '🥩': ['srv', 'srvbonatoeferraz', 5], '🍎': ['srv', 'mac', 5],
+  var MARCA = { '🌊': ['srv', 'awlsrv', 5], '🥩': ['srv', 'srv2', 5], '🍎': ['srv', 'mac', 5],
                 '🛒': ['srv', 'pdv-casadecarnes', 5],
                 '🤖': ['ia', 'claude', 2], '✨': ['ia', 'gemini', 2], '💻': ['ia', 'terminal', 2] };
   var barra = null, barraSig = '', barraPend = false;

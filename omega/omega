@@ -298,6 +298,31 @@ conta_login() {
   CONTA_SRV=''
   terminal_abre_aba "$c" "$nome" || entrar "$c" "$nome"
 }
+# 🧾 Auditoria dos ~/sh no Postgres da pessoa (10/12/2026): o omega-auditoria guarda cada execução no banco configurado
+# pela janela Auditoria (uc), com retenção em dias (ur) e apagar log (ux). Nada de auditoria vai para o git.
+AUD_ABRE=''
+AUD_CONF=$OMEGA_CFG/auditoria.conf
+# Item "audit" do menu: r = sim|nao (há banco configurado); d = detalhes (banco;execuções;última;retenção;fila), só com a
+# janela aberta (ua), para o menu comum não consultar o banco a cada redesenho.
+audit_item() {
+  local est=nao k v b='' n='' u='' r='' f=''
+  [[ -f $AUD_CONF ]] && est=sim
+  if [[ -n $AUD_ABRE && $est == sim ]]; then
+    while IFS='=' read -r k v; do
+      case $k in banco) b=$v ;; execucoes) n=$v ;; ultima) u=$v ;; retencao) r=$v ;; fila) f=$v ;; erro) b="$v" ;; esac
+    done < <(omega-auditoria status 2>/dev/null)
+  fi
+  echo "auditoria|audit|$est|${b//[;|]/ };$n;$u;$r;$f|-"
+}
+audit_msg() { MENU_MSG=$(tail -n1 <<< "$1" | cut -c1-180); }
+audit_configura() {   # uc host|porta|banco|usuario|senha em base64
+  local host porta banco usuario senha64 senha
+  IFS='|' read -r host porta banco usuario senha64 <<< "$1"
+  senha=$(printf '%s' "$senha64" | base64 -d 2>/dev/null) || senha=''
+  [[ -n $senha && $senha != *$'\n'* ]] || { MENU_MSG="✗ senha inválida"; return; }
+  audit_msg "$(AUD_SENHA=$senha omega-auditoria configurar "$host" "${porta:-5432}" "$banco" "$usuario" 2>&1)"
+}
+
 # Ícone próprio do servidor (data URI png/webp/jpeg, até 5 KB) em ~/.config/omega/icones/<id>.datauri; vazio = o logo de sempre.
 icone_de() {
   local f=$ICONES_D/$1.datauri
@@ -931,6 +956,7 @@ tela_menu_botoes() {
   # O botão 🧾 Scripts ~/sh (de 28/10/2026) saiu em 12/11/2026 (pedido do dono: "o omega ainda mostra o botão do sh,
   # pode remover dele"): os ~/sh o Claude roda sozinho (Regra 17) e aparecem no Parlamento do Escritórios 3D. A tecla
   # s digitada continua trocando para a aba fixa sh.
+  cab+=("$(audit_item)")
   [[ -n ${CONTA_SRV:-} ]] && cab+=("$CONTA_SRV|conta|${CONTA_CLAUDE:-?}|${CONTA_GEMINI:-?}|-")
   [[ -n ${MENU_MSG:-} ]] && cab+=("aviso|aviso|${MENU_MSG//|//}||-")
   sessoes_botoes menu "Ω omega · sessões" "ações|📝|Renomear||r⏎" \
@@ -1239,6 +1265,17 @@ menu() {
       servidor_ajusta "${BASH_REMATCH[1],,}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"; continue
     fi
     # ＋ Novo servidor (os) e o ícone dele (oi): a página digita a linha, o omega testa o ssh e grava.
+    # 🧾 Auditoria: ua abre (consulta o banco), uc configura, ur<dias> retenção, ux<dias|tudo> apaga, uz fecha.
+    if [[ $ESC =~ ^[uU]([acrxzACRXZ])\ ?(.*)$ ]]; then
+      case ${BASH_REMATCH[1],,} in
+        a) AUD_ABRE=1 ;;
+        z) AUD_ABRE='' ;;
+        c) audit_configura "${BASH_REMATCH[2]}"; AUD_ABRE=1 ;;
+        r) [[ ${BASH_REMATCH[2]} =~ ^[0-9]{1,5}$ ]] && audit_msg "$(omega-auditoria reter "${BASH_REMATCH[2]}" 2>&1)" || MENU_MSG="✗ dias inválidos" ; AUD_ABRE=1 ;;
+        x) [[ ${BASH_REMATCH[2]} =~ ^([0-9]{1,5}|tudo)$ ]] && audit_msg "$(omega-auditoria apagar "${BASH_REMATCH[2]}" 2>&1)" || MENU_MSG="✗ valor inválido"; AUD_ABRE=1 ;;
+      esac
+      continue
+    fi
     if [[ $ESC =~ ^[oO][cC]([0-9]+)$ ]]; then conta_consulta "${BASH_REMATCH[1]}"; continue; fi
     if [[ $ESC =~ ^[oO][lL]([0-9]+)\ (claude|gemini)$ ]]; then conta_login "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; continue; fi
     if [[ $ESC =~ ^[oO][sS]\ (.+)$ ]]; then servidor_novo "${BASH_REMATCH[1]}"; continue; fi
