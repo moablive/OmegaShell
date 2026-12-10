@@ -1,4 +1,4 @@
-//! App do OmegaShell para o Mac (Tauri 2).
+//! App do OmegaShell para o Mac e o Windows (Tauri 2).
 //!
 //! É só uma janela: abre `omegashell.astralwavelabel.com` (a PWA de sempre, com login no LoginHUB) e não expõe
 //! comando nenhum do sistema à página — sem `invoke_handler`, sem capability. O que o app acrescenta:
@@ -8,12 +8,19 @@
 //! - `window.__OMEGASHELL_APP`, posto antes de cada página: o `botoes.js` liga o mapa de atalhos ⌘ só quando existe;
 //! - a janela não navega para fora do OmegaShell: o resto abre no navegador do Mac e janela solta é negada.
 
+#[cfg(target_os = "macos")]
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
-use tauri::{webview::NewWindowResponse, AppHandle, WebviewUrl, WebviewWindowBuilder, Wry};
+#[cfg(target_os = "macos")]
+use tauri::Wry;
+use tauri::{webview::NewWindowResponse, AppHandle, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_opener::OpenerExt;
 
 const HOST_SISTEMA: &str = "omegashell.astralwavelabel.com";
+/// Só no Mac: no Windows o Ctrl é do terminal, então o mapa de atalhos ⌘ do `botoes.js` fica desligado.
+#[cfg(target_os = "macos")]
 const MARCA_DO_APP: &str = "window.__OMEGASHELL_APP = 'tauri-mac';";
+#[cfg(not(target_os = "macos"))]
+const MARCA_DO_APP: &str = "";
 
 /// Página local (desktop/fallback) ou o próprio OmegaShell: o resto não abre dentro da janela.
 fn navegacao_permitida(url: &url::Url) -> bool {
@@ -34,6 +41,7 @@ fn abrir_fora(app: &AppHandle, url: &url::Url) {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn criar_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let app_menu = Submenu::with_items(
         app,
@@ -104,6 +112,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // Windows: sem barra de menu, o WebView2 já trata copiar e colar e o Ctrl fica para o terminal.
+            #[cfg(target_os = "macos")]
             app.set_menu(criar_menu(app.handle())?)?;
             criar_janela_principal(app)?;
             Ok(())

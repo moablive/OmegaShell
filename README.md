@@ -65,9 +65,17 @@ navegador (PWA)                         container cloudshell                    
   lendo do teclado como sempre, e o menu em texto continua valendo. Nenhum comando sai da página.
 - A página recarrega sozinha quando sai versão nova dos scripts dela (ETag), sem derrubar as sessões tmux.
 
+## Apps nativos (Mac e Windows)
+
+Além da PWA, há um app de janela própria em **Rust** (Tauri 2, `desktop/`) que abre o OmegaShell hospedado e não
+expõe nenhum comando do sistema à página. No Mac ele liga os atalhos ⌘ (⌘K, ⌘⇧], ⌘⇧[, ⌘⇧C, ⌘R, ⌘G, ⌘C); no Windows o
+Ctrl continua do terminal. Instaladores no [release v0.1.0](https://github.com/moablive/OmegaShell/releases/tag/v0.1.0):
+`.dmg` universal (Intel e Apple Silicon) e `.exe` (Windows 10/11, 64 bits). Sem certificado pago: o Mac pede
+botão direito > Abrir na primeira vez e o Windows mostra o aviso do SmartScreen (Mais informações > Executar assim mesmo).
+
 ## Stack
 
-Bash · tmux · ttyd / xterm.js · nginx · Node.js + TypeScript (gateway de sessão) · Vue 3 + Vite (login com 2FA)
+Bash · tmux · ttyd / xterm.js · nginx · Rust (Tauri, apps Mac e Windows) · Node.js + TypeScript (gateway de sessão) · Vue 3 + Vite (login com 2FA)
 · Docker · Cloudflare Tunnel · Claude Code e Gemini CLI como agentes.
 
 ## Estrutura
@@ -94,6 +102,12 @@ auditoria/   submódulo privado (link dá 404 para quem não é o dono, de prop�
 - `auditoria/` é um submódulo **privado**: o registro de cada script de manutenção que rodou nos meus servidores
   (o próprio script, OK/FALHOU, duração, quem rodou), gravado no git automaticamente ao fim de cada execução.
   Fica fechado porque mostra a infraestrutura dos servidores; o link dele dá 404 para quem não é o dono.
+
+## Código aberto e licença
+
+O OmegaShell é **código aberto**, sob a [licença MIT](LICENSE): pode usar, copiar, modificar e distribuir, inclusive
+em projeto comercial, mantendo o aviso de copyright. O software vem "como está", sem garantia. Contribuições são
+bem-vindas por issue ou pull request.
 
 ---
 

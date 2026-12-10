@@ -1,8 +1,10 @@
 [package]
 name = "omegashell-desktop"
 version = "0.1.0"
-description = "App do OmegaShell para o Mac (Tauri 2): janela própria para omegashell.astralwavelabel.com, com atalhos ⌘"
-authors = ["Astral Wave"]
+description = "App do OmegaShell para Mac e Windows (Tauri 2): janela própria para omegashell.astralwavelabel.com"
+license = "MIT"
+repository = "https://github.com/moablive/OmegaShell"
+authors = ["Guilherme Bonato"]
 edition = "2021"
 publish = false
 

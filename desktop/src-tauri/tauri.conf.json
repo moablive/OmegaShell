@@ -14,12 +14,12 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["dmg", "app"],
+    "targets": ["dmg", "app", "nsis"],
     "publisher": "Astral Wave",
-    "copyright": "Astral Wave",
+    "copyright": "Copyright (c) 2026 Guilherme Bonato — MIT",
     "category": "DeveloperTool",
-    "shortDescription": "OmegaShell no Mac",
-    "longDescription": "Janela própria do OmegaShell (omegashell.astralwavelabel.com) no Mac, com atalhos ⌘.",
+    "shortDescription": "OmegaShell no Mac e no Windows",
+    "longDescription": "Janela própria do OmegaShell (omegashell.astralwavelabel.com) no Mac (com atalhos ⌘) e no Windows.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -30,6 +30,9 @@
     "macOS": {
       "minimumSystemVersion": "11.0",
       "signingIdentity": "-"
+    },
+    "windows": {
+      "nsis": { "installMode": "currentUser", "languages": ["PortugueseBR", "English"] }
     }
   }
 }
