@@ -98,6 +98,13 @@
     '#css .nmv .p.form .ajuda code{font:12px ui-monospace,Menlo,monospace;color:#d0bcff}',
     '#css .nmv .p.form .erro{margin-top:10px;font-size:12px;color:#ff8a80;min-height:1em}',
     '#css .nmv .p.form .pre{display:flex;align-items:center;gap:10px;margin-top:8px}',
+    '#css .nmv .p.form .lin{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:12px 14px;',
+    'border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.10);font-size:14px}',
+    '#css .nmv .p.form .lin b{display:block;font-size:13px}',
+    '#css .nmv .p.form .lin .ok{color:#69db7c;font-size:13px;word-break:break-all}#css .nmv .p.form .lin .sem{color:rgba(242,242,247,.55);font-size:13px}',
+    '#css .nmv .p.form .lin button{all:unset;cursor:pointer;flex:none;padding:8px 12px;border-radius:12px;font-size:13px;font-weight:600;',
+    'background:rgba(179,136,255,.16);border:1px solid rgba(179,136,255,.5)}',
+    '#css .nmv .p.form .lin button:disabled{opacity:.35;cursor:default}',
     '#css .nmv .p.form .pre .logo{margin:0}',
     '#css .nmv .c{font-size:11px;color:rgba(242,242,247,.45)}',
     '#css .nmv .bts{display:flex;gap:8px;justify-content:center;margin-top:14px;flex-wrap:wrap}',
@@ -420,7 +427,7 @@
   // o nome em ~/.config/omega/servidores e manda a tela de novo (pedido do dono, 07/11/2026).
   function ordem(cab, b, total) {
     var o = tag('div', 'ord', null, cab);
-    [['+', 'Nova sessão em ' + b.nome, 'n', /sem resposta/.test(b.st)], ['▲', 'Subir', 'ou', b.n === 1],
+    [['+', 'Nova sessão em ' + b.nome, 'n', /sem resposta/.test(b.st)], ['🔑', 'Contas de IA (Claude e Gemini)', 'oc', /sem resposta/.test(b.st)], ['▲', 'Subir', 'ou', b.n === 1],
      ['▼', 'Descer', 'ob', b.n === total], ['✏️', 'Nome na tela', 'on', false]].forEach(function (x) {
       var sp = tag('span', (x[2] === 'n' ? 'mais' : '') + (x[3] ? ' off' : ''), x[0], o);
       sp.title = x[1];
@@ -428,6 +435,7 @@
       sp.addEventListener('click', function (ev) {
         ev.preventDefault(); ev.stopPropagation();
         if (x[2] === 'on') { pedeNome(b); return; }
+        if (x[2] === 'oc') { pedeContas(b); return; }
         envia(x[2] + b.n);
       });
     });
@@ -470,6 +478,51 @@
       else if (ev.key === 'Escape') { ev.preventDefault(); fechaNome(); }
     });
     setTimeout(function () { inp.focus(); inp.select(); }, 0);
+  }
+
+  // 🔑 Contas de IA do servidor (10/12/2026): mostra o Claude (e-mail e plano) e o Gemini (logado ou não) daquele servidor e
+  // abre o login numa sessão nova lá (ol<n> claude|gemini). Quem entra na conta é a pessoa; a página só pede ao omega.
+  var contas = null;
+  function fechaContas() { if (contas) { contas.el.remove(); contas = null; digita('oc0\r'); } if (t) t.focus(); }
+  function pintaContas() {
+    if (!contas) return;
+    var it = menu && menu.i && menu.i.filter(function (x) { return x.e === 'conta' && x.g === contas.b.g; })[0], p = contas.p;
+    p.querySelectorAll('.lin').forEach(function (n) { n.remove(); });
+    var claude = it ? it.r : null, gem = it ? it.d : null;
+    function linha(rotulo, estado, ok, qual) {
+      var l = tag('div', 'lin', null, p), tx = tag('div', null, null, l);
+      tag('b', null, rotulo, tx); tag('span', ok ? 'ok' : 'sem', estado, tx);
+      var bt = tag('button', null, ok ? '↻ Trocar conta' : 'Entrar', l); bt.type = 'button';
+      if (estado === 'não instalado' || !it) bt.disabled = true;
+      bt.addEventListener('click', function (ev) {
+        ev.preventDefault(); ev.stopPropagation();
+        var n = contas.b.n; contas.el.remove(); contas = null;
+        envia('ol' + n + ' ' + qual);
+      });
+      p.insertBefore(l, contas.rod);
+    }
+    if (!it) { var c = tag('div', 'lin', 'consultando o servidor…', p); p.insertBefore(c, contas.rod); return; }
+    linha('Claude', claude === '?' ? 'não instalado' : claude === '-' ? 'sem login' : claude, claude !== '?' && claude !== '-', 'claude');
+    linha('Gemini (agy)', gem === '?' ? 'não instalado' : gem === 'sim' ? 'logado' : 'sem login', gem === 'sim', 'gemini');
+  }
+  function pedeContas(b) {
+    fechaNome(); fechaContas();
+    modal = tag('div', 'nmv', null, raiz);
+    var p = tag('div', 'p form contas', null, modal);
+    contas = { b: b, el: modal, p: p };
+    tag('div', 't', 'Contas de IA · ' + b.nome, p);
+    var rod = tag('div', 'ajuda', 'O login abre uma sessão nova neste servidor: copie o link, entre no navegador e, se pedir, cole o código de volta. A senha e o 2FA são seus; o OmegaShell só mostra qual conta está logada.', p);
+    contas.rod = rod;
+    var bts = tag('div', 'bts', null, p);
+    [['canc', '✕ Fechar', function () { var m = modal; fechaContas(); if (m) m.remove(); modal = null; }],
+     [null, '↻ Atualizar', function () { digita('oc' + b.n + '\r'); }]].forEach(function (x) {
+      var bt = tag('button', x[0], x[1], bts); bt.type = 'button';
+      bt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[2](); });
+    });
+    modal.addEventListener('mousedown', function (ev) { if (ev.target === modal) { ev.preventDefault(); var m = modal; fechaContas(); if (m) m.remove(); modal = null; } });
+    p.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { ev.preventDefault(); var m = modal; fechaContas(); if (m) m.remove(); modal = null; } });
+    pintaContas();
+    digita('oc' + b.n + '\r');
   }
 
   // ＋ Novo servidor: nome, usuário, endereço, porta, caminho da chave privada que a pessoa JÁ gerou (o OmegaShell não gera
@@ -614,6 +667,7 @@
     ultimo[m.id] = m;
     if (!menu || menu.id !== m.id) sel = 0;                        // outra tela: começa no primeiro
     menu = m;
+    if (contas) pintaContas();
     var n = sessoes().length;
     if (sel >= n) sel = n - 1;
     if (sel < 0 && n) sel = 0;

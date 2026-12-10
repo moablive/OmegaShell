@@ -245,6 +245,59 @@ servidor_ajusta() {
   esac
   servidores_grava || MENU_MSG="✗ não gravei $SERVIDORES_CONF"
 }
+# 🔑 Contas de IA do servidor (10/12/2026, pedido do dono: vários servidores, cada um com a sua conta do Claude e do
+# Gemini). oc<n> consulta o servidor n e a tela mostra a conta logada (item "conta" do menu); ol<n> claude|gemini abre
+# uma sessão nova NO servidor já no login, e quem entra na conta é a pessoa (senha, 2FA, consentimento). O omega só
+# pergunta ao `claude auth status` e confere se o arquivo de login do agy existe: nunca lê o conteúdo de credencial.
+CONTAS_REMOTO=$(cat <<'REMOTO'
+export PATH=/usr/local/bin:/opt/homebrew/bin:$HOME/.local/bin:$PATH
+if command -v claude >/dev/null 2>&1; then
+  j=$(claude auth status 2>/dev/null)
+  em=$(printf '%s' "$j" | grep -o '"email": *"[^"]*"' | head -1 | sed 's/^[^:]*: *"//; s/"$//')
+  pl=$(printf '%s' "$j" | grep -o '"subscriptionType": *"[^"]*"' | head -1 | sed 's/^[^:]*: *"//; s/"$//')
+  if [ -n "$em" ]; then echo "claude|$em${pl:+ · $pl}"; else echo "claude|-"; fi
+else echo "claude|?"; fi
+if [ -x "$HOME/.local/bin/agy" ]; then
+  if [ -s "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ]; then echo "gemini|sim"; else echo "gemini|nao"; fi
+else echo "gemini|?"; fi
+REMOTO
+)
+CONTA_SRV='' CONTA_CLAUDE='' CONTA_GEMINI=''
+conta_consulta() {
+  local n=$1 c saida l
+  [[ $n =~ ^[0-9]+$ ]] || { MENU_MSG="Servidor inválido: '$n'"; return; }
+  if (( n == 0 )); then CONTA_SRV=''; return; fi
+  (( n <= ${#BLOCOS[@]} )) || { MENU_MSG="Servidor inválido: '$n'"; return; }
+  c=${BCONTA[n - 1]}
+  saida=$(como "$c" env -u TMUX bash -c "$CONTAS_REMOTO" </dev/null 2>/dev/null) \
+    || { MENU_MSG="✗ não consegui consultar as contas em $(nome_srv "${BLOCOS[n - 1]}")"; CONTA_SRV=''; return; }
+  CONTA_CLAUDE='?' CONTA_GEMINI='?'
+  while IFS='|' read -r l saida_v; do
+    case $l in claude) CONTA_CLAUDE=${saida_v//[|[:cntrl:]]/} ;; gemini) CONTA_GEMINI=${saida_v//[|[:cntrl:]]/} ;; esac
+  done <<< "$saida"
+  CONTA_SRV=${BLOCOS[n - 1]}
+}
+# ol<n> claude|gemini: sessão nova no servidor, no login. Claude: `claude auth login` e, ao fim, o status; Gemini: o agy
+# pede o login ao abrir. O shell fica depois, para a pessoa ver o resultado.
+conta_login() {
+  local n=$1 qual=$2 c nome k=1 sh=zsh
+  [[ $n =~ ^[1-9][0-9]*$ ]] && (( n <= ${#BLOCOS[@]} )) || { MENU_MSG="Servidor inválido: '$n'"; return; }
+  [[ $qual == @(claude|gemini) ]] || { MENU_MSG="Conta inválida: '$qual'"; return; }
+  c=${BCONTA[n - 1]}
+  remoto "$c" && sh=${R_SHELL[$c]:-zsh}
+  nome=login-$qual
+  while tm "$c" has-session -t "=$nome" </dev/null 2>/dev/null; do nome=login-$qual-$((++k)); done
+  local -a cmd=()
+  if [[ $qual == claude ]]; then cmd=("$sh -lic 'claude auth login; echo; claude auth status'; exec $sh -l")
+  else
+    como "$c" test -x "$(casa "$c")/.local/bin/agy" </dev/null 2>/dev/null || { MENU_MSG="✗ o agy (Antigravity CLI) não está instalado em $(nome_srv "${BLOCOS[n - 1]}")"; return; }
+    cmd=("$sh -lic agy; exec $sh -l")
+  fi
+  tm "$c" new-session -d -s "$nome" -c "$(casa "$c")" "${cmd[@]}" </dev/null \
+    || { MENU_MSG="✗ não abri a sessão $nome em $(nome_srv "${BLOCOS[n - 1]}")"; return; }
+  CONTA_SRV=''
+  terminal_abre_aba "$c" "$nome" || entrar "$c" "$nome"
+}
 # Ícone próprio do servidor (data URI png/webp/jpeg, até 5 KB) em ~/.config/omega/icones/<id>.datauri; vazio = o logo de sempre.
 icone_de() {
   local f=$ICONES_D/$1.datauri
@@ -878,6 +931,7 @@ tela_menu_botoes() {
   # O botão 🧾 Scripts ~/sh (de 28/10/2026) saiu em 12/11/2026 (pedido do dono: "o omega ainda mostra o botão do sh,
   # pode remover dele"): os ~/sh o Claude roda sozinho (Regra 17) e aparecem no Parlamento do Escritórios 3D. A tecla
   # s digitada continua trocando para a aba fixa sh.
+  [[ -n ${CONTA_SRV:-} ]] && cab+=("$CONTA_SRV|conta|${CONTA_CLAUDE:-?}|${CONTA_GEMINI:-?}|-")
   [[ -n ${MENU_MSG:-} ]] && cab+=("aviso|aviso|${MENU_MSG//|//}||-")
   sessoes_botoes menu "Ω omega · sessões" "ações|📝|Renomear||r⏎" \
     "ações|❌|Fechar|salva git e docs antes|d⏎" "ações|🔄|Atualizar||a⏎" "${cab[@]}"
@@ -1185,6 +1239,8 @@ menu() {
       servidor_ajusta "${BASH_REMATCH[1],,}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"; continue
     fi
     # ＋ Novo servidor (os) e o ícone dele (oi): a página digita a linha, o omega testa o ssh e grava.
+    if [[ $ESC =~ ^[oO][cC]([0-9]+)$ ]]; then conta_consulta "${BASH_REMATCH[1]}"; continue; fi
+    if [[ $ESC =~ ^[oO][lL]([0-9]+)\ (claude|gemini)$ ]]; then conta_login "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; continue; fi
     if [[ $ESC =~ ^[oO][sS]\ (.+)$ ]]; then servidor_novo "${BASH_REMATCH[1]}"; continue; fi
     if [[ $ESC =~ ^[oO][iI]\ ([a-z0-9-]+)\ (.+)$ ]]; then servidor_icone "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; continue; fi
     esc=${esc// /}
