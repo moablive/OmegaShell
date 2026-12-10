@@ -28,7 +28,11 @@
   // botoes.js também entra por aqui desde 20/11/2026, e todos com a versão no endereço (__CS_V__ = resumo dos scripts,
   // posto no build pelo Dockerfile; o nginx põe a mesma no endereço deste arquivo): a Cloudflare e o navegador
   // guardavam os scripts por até 4 h e a página seguia com o código velho depois de um deploy.
-  ['/botoes.js', '/logos.js', '/sessoes.js', '/rede.js'].forEach(function (u) {
+  // Divisão da tela (10/12/2026): cada painel é um iframe desta página com ?painel=<id>; o painel abre direto na aba
+  // pedida (sem capa nem tela de Sessões) e não carrega o botão ▦ (divisao.js), que é só da página principal.
+  var painel = false;
+  try { painel = !!new URLSearchParams(location.search).get('painel'); } catch (e) {}
+  ['/botoes.js', '/logos.js', '/sessoes.js', '/rede.js'].concat(painel ? [] : ['/divisao.js']).forEach(function (u) {
     var ss = document.createElement('script'); ss.src = u + '?v=__CS_V__'; ss.async = false;
     (document.head || document.documentElement).appendChild(ss);
   });
@@ -65,15 +69,19 @@
     'color:rgba(242,242,247,.6);font:600 14px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;' +
     'letter-spacing:.04em;background:radial-gradient(1100px 520px at 50% 0%,rgba(124,77,255,.20),transparent 60%),#0b0b14';
   capa.textContent = 'Ω OmegaShell · abrindo…';
-  (document.body || document.documentElement).appendChild(capa);
   function tiraCapa() { if (capa) { capa.remove(); capa = null; } }
-  setTimeout(tiraCapa, CAPA_TETO_MS);
+  if (painel) capa = null;
+  else {
+    (document.body || document.documentElement).appendChild(capa);
+    setTimeout(tiraCapa, CAPA_TETO_MS);
+  }
 
   window.addEventListener('cs-menu', function (ev) {
     var m = ev.detail;
     if (!m || m.tipo !== 'aba') return;
     var abrir = primeira && !recarga;
     primeira = false;
+    if (painel) return;   // painel da divisão fica na aba que pediu, mesmo a omega ou a sh
     // Indo para as Sessões: a capa espera o "aba" da omega (a tela de Sessões entra na mesma hora, por cima).
     if (m.w !== 'omega' && (abrir || m.w === 'conselho' || m.w === 'sh')) sessoes();
     else tiraCapa();
@@ -86,7 +94,7 @@
   var versao = null, tecla = 0;
   document.addEventListener('keydown', function () { tecla = Date.now(); }, true);
   function confere() {
-    Promise.all(['/botoes.js', '/inicio.js', '/sessoes.js', '/logos.js', '/rede.js'].map(function (u) {
+    Promise.all(['/botoes.js', '/inicio.js', '/sessoes.js', '/logos.js', '/rede.js', '/divisao.js'].map(function (u) {
       return fetch(u, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
         return r.ok ? (r.headers.get('etag') || r.headers.get('last-modified') || '') : '';
       });

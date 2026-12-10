@@ -11,7 +11,10 @@
 # aqui na volta — reabrir pede o sudo de novo, em vez de herdar um processo root.
 set -euo pipefail
 
-conta=${SSH_ORIGINAL_COMMAND:-}
+# SSH_ORIGINAL_COMMAND = "<conta>" ou, num painel da divisão da tela, "<conta> <painel> <nº da janela>".
+read -r conta painel aba extra <<<"${SSH_ORIGINAL_COMMAND:-}" || true
+painel=${painel:-0}; aba=${aba:-0}
+if [[ -n ${extra:-} || ! $painel =~ ^[a-z0-9]{1,8}$ || ! $aba =~ ^[0-9]{1,6}$ ]]; then conta=; fi
 origem=${SSH_CONNECTION:-}; origem=${origem%% *}
 if ! [[ $conta =~ ^[0-9]{1,12}$ ]]; then
   logger -t cloudshell "recusado: id de conta inválido '$(printf '%s' "$conta" | tr -cd '[:alnum:]_-' | cut -c1-20)' de ${origem:--}" || true
@@ -43,4 +46,24 @@ flock -u 9
 exec 9>&-
 
 logger -t cloudshell "conta_hub=$conta anexou a sessão $sessao de ${origem:--}" || true
+# Painel da divisão da tela (10/12/2026, pedido do dono): uma sessão do MESMO grupo (as janelas são as mesmas, cada
+# sessão tem a sua janela atual), removida quando o painel fecha (limpa abaixo). O hook de fechar-conselho só olha cs-<id>.
+if [ "$painel" != 0 ]; then
+  filha="$sessao-$painel"
+  "${tmux_cs[@]}" has-session -t "=$filha" 2>/dev/null ||
+    "${tmux_cs[@]}" new-session -d -t "=$sessao" -s "$filha"
+  [ "$aba" = 0 ] || "${tmux_cs[@]}" select-window -t "=$filha:@$aba" 2>/dev/null || true
+  logger -t cloudshell "conta_hub=$conta anexou o painel $filha de ${origem:--}" || true
+  # Sem exec: ao sair (fechar o painel, cair o ssh) a sessão-filha é removida, desde que ninguém tenha anexado de novo
+  # (reconexão com o mesmo painel). destroy-unattached não serve: numa sessão ainda sem cliente ele a destrói na hora.
+  limpa() {
+    [ "$("${tmux_cs[@]}" display-message -p -t "=$filha:" '#{session_attached}' 2>/dev/null || echo 1)" = 0 ] &&
+      "${tmux_cs[@]}" kill-session -t "=$filha" 2>/dev/null
+    return 0
+  }
+  trap limpa EXIT
+  trap 'exit 0' HUP TERM
+  "${tmux_cs[@]}" attach-session -t "=$filha" || true
+  exit 0
+fi
 exec "${tmux_cs[@]}" attach-session -t "=$sessao"

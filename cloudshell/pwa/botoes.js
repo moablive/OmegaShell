@@ -573,6 +573,8 @@
     } catch (e) { return true; }
     // Troca de aba (botoes.sh esconde, 27/10/2026): some com os botões e avisa a tela de Sessões/Scripts da aba nova.
     if (m && m.tipo === 'aba') { some(); avisa(m); return true; }
+    // Divisão da tela (10/12/2026): a lista de abas vai só para o seletor do divisao.js (nada de botões).
+    if (m && m.tipo === 'divisao') { avisa(m); return true; }
     // ☰ CloudShell da barra (27/10/2026): abria a página inicial; sem ela (12/11/2026), leva à tela de Sessões.
     if (m && m.tipo === 'inicio') { if (window.csSessoes) window.csSessoes(); return true; }
     if (!m || !Array.isArray(m.i) || (m.tipo !== 'omega' && m.tipo !== 'tmux')) return true;

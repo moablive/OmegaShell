@@ -10,6 +10,7 @@
 #
 #   botoes.sh cliente <tty> <tipo> <id> <título> <item>...         um navegador (cliente tmux)
 #   botoes.sh sessao  <socket> <sessão> <tipo> <id> <título> <item>...   todos os navegadores da sessão
+#   botoes.sh abas    <socket> <tty> <sessão>                       manda as janelas da sessão ao seletor da divisão da tela (▦)
 #   botoes.sh esconde <socket> <sessão>                             tira os botões e diz a aba ativa (hook de troca de aba)
 #   botoes.sh inicio  <tty>                                         abre a página inicial (☰ CloudShell, 27/10/2026)
 # CS_ABRE=1 no ambiente: a página abre o painel na hora, sem esperar o ⌥ Tab (menu aberto por clique, 27/10/2026).
@@ -57,6 +58,14 @@ case $acao in
     while IFS= read -r tty; do envia "$tty" "$dados"; done < <(clientes "$sock" "$s") ;;
   inicio)
     envia "${2:-}" "$(printf '{"tipo":"inicio"}' | base64 -w0)" ;;
+  abas)
+    # Divisão da tela (10/12/2026): lista as janelas da sessão para o seletor da página (pwa/divisao.js); a tecla é a
+    # User14 do tmux.conf, digitada pelo botão ▦. Mandado só ao navegador que pediu.
+    sock=${2:-} tty=${3:-} s=${4:-}
+    sock_ok "$sock" && sessao_ok "$s" || exit 0
+    dados=$(tmux -S "$sock" list-windows -t "=$s" -F '#{window_id}|#{window_name}|#{window_active}' 2>/dev/null |
+      jq -Rcn '{tipo: "divisao", a: [inputs | split("|") | select(.[0] | test("^@[0-9]{1,6}$")) | {id: (.[0] | ltrimstr("@")), n: .[1]}]}' | base64 -w0) || exit 0
+    envia "$tty" "$dados" ;;
   esconde)
     # Troca de aba (27/10/2026): além de tirar os botões, diz à página qual aba ficou ativa — na omega e na sh ela
     # mostra na hora a última tela de Sessões/Scripts, sem a lista em texto aparecer até o omega reenviar o menu.
