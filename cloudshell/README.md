@@ -43,7 +43,7 @@ nos últimos 8 s, voltando direto ao terminal (sem a página inicial). Vale a pa
 **Logo de cada servidor**: `pwa/servidores/<nome>.svg` ou `.png`, nome em minúsculas (`awlsrv`,
 `srvbonatoeferraz`, `mac`); sem arquivo fica o espaço tracejado com a inicial. Desde 27/10/2026: `awlsrv.png` =
 isotipo da Astral Wave (Nextcloud › IDENTIDADE VISUAL › ID VISUAL › ISOTIPO SEM FUNDO.png), `srvbonatoeferraz.png` =
-logo da Sul Alimentos (bf: /srv/projetos/sul-alimentos/sul-alimentos/logo/logo-oficial-transparente.png), `mac.svg` =
+logo da Sul Alimentos (bf: /srv/projetos/sul-alimentos/assets/logo/logo-oficial-transparente.png), `mac.svg` =
 maçã da Apple (Simple Icons 13.21.0, CC0, em branco). Os logos vão **embutidos** em `pwa/logos.js` (data: URI, gerado por
 `pwa/servidores/gerar-logos.sh` — rodar depois de pôr ou trocar um logo): a página não depende de buscar a imagem
 pela rede (na página real, pela Cloudflare, o logo não aparecia). Recortados e reduzidos a 160 px de altura; o espaço do logo é
