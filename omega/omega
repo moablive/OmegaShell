@@ -1408,20 +1408,34 @@ if [ -d /proc ] && [ -n "$pid" ]; then
     fi
   fi
 fi
-[ -n "$dir" ] && [ -d "$dir" ] || dir=$pane
+# Sem projeto detectado: a pasta do painel só vale se não for a home (16/12/2026, pedido do dono: o atalho do editor
+# avisa em vez de abrir o fresh na home).
+if ! { [ -n "$dir" ] && [ -d "$dir" ]; }; then
+  case $pane in ""|/|"$HOME") echo SEM_PROJETO; exit 0 ;; esac
+  dir=$pane
+fi
 echo "$dir"
 REMOTO
 )
+# Pasta do projeto da sessão (stdout); sai 1 se nenhum projeto foi detectado.
+projeto_da_sessao() {
+  local c=$1 s=$2 dir re='^/[A-Za-z0-9_./@ -]+$'
+  dir=$(como "$c" env -u TMUX bash -s -- "$s" 2>/dev/null <<< "$DESCOBRE_PROJETO") || dir=
+  dir=${dir##*$'\n'}
+  [[ $dir == SEM_PROJETO ]] && return 1
+  [[ $dir =~ $re && $dir != *..* ]] || return 1
+  echo "$dir"
+}
 editor() {
   local c=$1 s=$2 dir
   if ! como "$c" bash -c 'command -v fresh >/dev/null' </dev/null 2>/dev/null; then
     printf '\e[33m✗ o fresh não está instalado em %s\e[0m\n' "$(servidor_de "$c")"
     read -rp "Enter = fechar " _ || true; return 1
   fi
-  dir=$(como "$c" env -u TMUX bash -s -- "$s" 2>/dev/null <<< "$DESCOBRE_PROJETO") || dir=
-  dir=${dir##*$'\n'}
-  local re='^/[A-Za-z0-9_./@ -]+$'
-  [[ $dir =~ $re && $dir != *..* ]] || dir=$(casa "$c")
+  if ! dir=$(projeto_da_sessao "$c" "$s"); then
+    printf '\e[33m✗ nenhum projeto detectado nesta sessão: não dá para abrir o editor sem projeto\e[0m\n'
+    read -rp "Enter = fechar " _ || true; return 1
+  fi
   printf '\e[1m✎ fresh em %s (%s)\e[0m\n' "$dir" "$(servidor_de "$c")"
   como "$c" bash -c "cd '$dir' && exec fresh"
 }
@@ -1506,6 +1520,10 @@ case ${1:-} in
   editor)
     contem "${2:-}" "${CONTAS[@]}" "${REMOTOS[@]}" && nome_ok "${3:-}" || { echo "uso: omega editor <conta|bf|mac|pdv> <sessão>" >&2; exit 2; }
     editor "$2" "$3" ;;
+  # Só a pasta do projeto (o abas.sh confere antes de dividir a tela: sai 1 sem projeto detectado).
+  projeto)
+    contem "${2:-}" "${CONTAS[@]}" "${REMOTOS[@]}" && nome_ok "${3:-}" || { echo "uso: omega projeto <conta|bf|mac|pdv> <sessão>" >&2; exit 2; }
+    projeto_da_sessao "$2" "$3" ;;
   ''|menu) menu ;;
   -h|--help|ajuda) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "uso: omega [sh|nova|rodar <script.sh>|entrar <conta> <sessão>|encerrar <conta> <sessão>|editor <conta> <sessão>|--help]" >&2; exit 2 ;;

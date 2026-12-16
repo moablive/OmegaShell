@@ -21,6 +21,7 @@
 #                                                   com elas ou põe num grupo que já existe; a seleção fica em @juntar
 #   abas.sh juntar_ok  <socket> <@janela>           cria o grupo com o nome digitado (@juntar_nome)
 #   abas.sh juntar_por <socket> <@janela> <grupo>   põe as marcadas no grupo
+#   abas.sh editor   <socket> <@janela> <cliente>   o ⌥ P e o ✎ do ⌥ Tab: fresh ao lado no projeto (avisa se não há)
 #   abas.sh renomear <socket> <@janela> <cliente>   o ✏️ Renomear… e o ⌥ R (03/11/2026): pede o nome no campo do painel
 #   abas.sh renomeado  <socket> <@janela>           aba de sessão: renomeia a sessão (omega renomear); comum: apelido @aba_nome
 #   abas.sh vizinha  <socket> <@janela> <e|d>       o ⌥ ← / ⌥ → (19/11/2026): vai para a aba à esquerda/direita na barra
@@ -197,6 +198,21 @@ case $acao in
     if [[ $r == '|' ]]; then t set -u -t "$s" @recolhidos; else t set -t "$s" @recolhidos "$r"; fi
     arruma "$s"
     t display-message -d 1200 "$msg" ;;
+  editor)
+    # ⌥ P (16/12/2026, pedido do dono): fresh ao lado, no projeto da sessão. Sessão sem projeto detectado: avisa e não
+    # divide (omega projeto sai 1). Aba comum: fresh na pasta do painel; fixa: avisa.
+    id_ok "$w" || exit 0
+    [[ ${4:-} =~ ^/dev/pts/[0-9]+$ ]] || exit 0
+    if [[ -n $(t display -p -t "$w" '#{@jfixa}') ]]; then t display-message -d 2500 "aba fixa: não abre o editor"; exit 0; fi
+    sc=$(t list-panes -t "$w" -F '#{pane_index} #{pane_start_command}' | awk '$1 == 1 { $1 = ""; print; exit }')
+    if [[ $sc =~ omega\ entrar\ ([A-Za-z0-9_]+)\ ([A-Za-z0-9._-]+) ]]; then
+      if ! /usr/local/bin/omega projeto "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >/dev/null 2>&1; then
+        t display-message -d 4000 "✗ nenhum projeto detectado nesta sessão: não dá para abrir o editor sem projeto"; exit 0
+      fi
+      t split-window -h -t "$w" -e OMEGA_ABAS=1 "/usr/local/bin/omega editor ${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"
+    else
+      t split-window -h -t "$w" -c "#{pane_current_path}" fresh
+    fi ;;
   ocultar)
     # Depois do "Sim" do ⌥ X: anota no omega que a aba foi fechada de propósito e fecha só a aba (a sessão segue).
     id_ok "$w" || exit 0
@@ -240,11 +256,10 @@ case $acao in
     # ✎ Abrir projeto no editor (28/10/2026, pedido do dono): o fresh num painel dividido da aba, na pasta do projeto
     # da sessão (omega editor descobre: transcript do Claude/agy, senão a pasta do painel); aba comum → fresh na
     # pasta do painel; fixa → apagado.
-    if [[ $sessao_cmd =~ omega\ entrar\ ([A-Za-z0-9_]+)\ ([A-Za-z0-9._-]+) ]]; then
+    if [[ -n $jfixa ]]; then ed_k=- ed_d='aba fixa' ed_cmd=''
+    else
       ed_k=p ed_d="fresh ao lado, no projeto da sessão"
-      ed_cmd="split-window -h -e OMEGA_ABAS=1 \"/usr/local/bin/omega editor ${BASH_REMATCH[1]} ${BASH_REMATCH[2]}\""
-    elif [[ -n $jfixa ]]; then ed_k=- ed_d='aba fixa' ed_cmd=''
-    else ed_k=p ed_d='fresh ao lado, nesta pasta' ed_cmd='split-window -h -c "#{pane_current_path}" fresh'
+      ed_cmd="run-shell \"$lib/abas.sh editor $sock $w $cliente\""
     fi
     # ⌥ X e ⌥ E (27/11/2026, pedido do dono): ⌥ X (fechar) só tira a aba do painel, pergunta antes, e a sessão segue
     # viva — o omega a anota em ~/.omega/abas-ocultas (não recria a aba) e o Início reabre; ⌥ E (encerrar) é o
@@ -273,6 +288,7 @@ case $acao in
           'atalhos|⌥ Tab|Abrir este menu|segure e Tab anda; ⇧ volta|-' \
           'atalhos|⌥ X|Fechar a aba|só tira da barra; reabre pelo Início|-' \
           'atalhos|⌥ E|Encerrar a aba|sai da sessão de vez; pede confirmação|-' \
+          'atalhos|⌥ P|Abrir o editor (fresh) ao lado|no projeto da sessão; avisa se não há projeto|-' \
           'atalhos|⌥ R|Renomear a aba||-' \
           'atalhos|⌥ C|Cor da aba|Tab anda pelas cores|-' \
           'atalhos|⌥ G|Agrupar abas||-' \
