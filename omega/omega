@@ -1369,13 +1369,20 @@ DESCOBRE_PROJETO=$(cat <<'REMOTO'
 s=$1; t=(tmux -L default)
 pane=$("${t[@]}" display -p -t "=$s:" '#{pane_current_path}' 2>/dev/null); pid=$("${t[@]}" display -p -t "=$s:" '#{pane_pid}' 2>/dev/null)
 dir=
-raiz() { local d=$1; while [ -n "$d" ] && [ "$d" != / ]; do [ -d "$d/.git" ] && { echo "$d"; return; }; d=${d%/*}; done; }
+raiz() { local d=$1; while [ -n "$d" ] && [ "$d" != / ]; do [ -e "$d/.git" ] && { echo "$d"; return; }; d=${d%/*}; done; }
 if [ -d /proc ] && [ -n "$pid" ]; then
   ia= iapid=
   for p in $(pgrep -P "$pid") $(pgrep -P "$pid" | xargs -r -n1 pgrep -P); do
     c=$(ps -o comm= -p "$p" 2>/dev/null); case $c in claude|agy) ia=$c iapid=$p; break ;; esac
   done
-  if [ "$ia" = claude ]; then
+  # Pasta onde o processo da IA roda: se estiver dentro de um repositório git, é o projeto (16/12/2026, pedido do dono:
+  # "o folder do servidor que está o projeto com código git").
+  if [ -n "$iapid" ]; then
+    pc=$(readlink "/proc/$iapid/cwd" 2>/dev/null)
+    [ -n "$pc" ] && [ "$pc" != "$HOME" ] && dir=$(raiz "$pc")
+  fi
+  if [ -n "$dir" ]; then :
+  elif [ "$ia" = claude ]; then
     # Início do processo em segundos (etimes, sem depender do idioma do ps/date: no bf o lstart vem em português).
     et=$(ps -o etimes= -p "$iapid" 2>/dev/null | tr -d ' '); ini=$(( $(date +%s) - ${et:-0} )); melhor=; dmin=99999
     for j in "$HOME"/.claude/projects/*/*.jsonl; do
@@ -1385,7 +1392,7 @@ if [ -d /proc ] && [ -n "$pid" ]; then
     done
     if [ -n "$melhor" ]; then
       cwd=$(tail -c 300000 "$melhor" | grep -oE '"cwd":"[^"]+"' | tail -1 | cut -d'"' -f4)
-      [ -n "$cwd" ] && [ "$cwd" != "$HOME" ] && [ -d "$cwd" ] && dir=$cwd
+      [ -n "$cwd" ] && [ "$cwd" != "$HOME" ] && [ -d "$cwd" ] && dir=$(raiz "$cwd")
       if [ -z "$dir" ]; then
         for f in $(tail -c 300000 "$melhor" | grep -oE '"file_path":"/[^"]+"' | cut -d'"' -f4 | tac); do r=$(raiz "${f%/*}"); [ -n "$r" ] && { dir=$r; break; }; done
       fi
@@ -1408,11 +1415,11 @@ if [ -d /proc ] && [ -n "$pid" ]; then
     fi
   fi
 fi
-# Sem projeto detectado: a pasta do painel só vale se não for a home (16/12/2026, pedido do dono: o atalho do editor
-# avisa em vez de abrir o fresh na home).
-if ! { [ -n "$dir" ] && [ -d "$dir" ]; }; then
-  case $pane in ""|/|"$HOME") echo SEM_PROJETO; exit 0 ;; esac
-  dir=$pane
+[ "$dir" = "$HOME" ] && dir=
+# Só vale pasta com repositório git: a do painel entra como último recurso; sem git, SEM_PROJETO (o editor avisa).
+if [ -z "$dir" ] || [ ! -d "$dir" ]; then
+  dir=$(raiz "$pane")
+  case $dir in ""|/|"$HOME") echo SEM_PROJETO; exit 0 ;; esac
 fi
 echo "$dir"
 REMOTO
