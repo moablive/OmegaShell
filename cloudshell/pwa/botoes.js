@@ -208,6 +208,10 @@
       '<path d="M1.9 8.4h20.2" stroke="#fff" stroke-opacity=".12" stroke-width=".6"/>' +
       '<circle cx="4.9" cy="5.8" r=".95" fill="#ff5f57"/><circle cx="7.6" cy="5.8" r=".95" fill="#febc2e"/><circle cx="10.3" cy="5.8" r=".95" fill="#28c840"/>' +
       '<path d="M5.6 11.4l3.1 2.7-3.1 2.7M11 16.8h6.6" fill="none" stroke="#5af78e" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    // Fresh (22/12/2026, pedido do dono): folha do logo do editor (sinelaw/fresh, crates/fresh-gui/resources/icon.svg), no lugar do ✎.
+    fresh: '<svg viewBox="0 0 24 24" aria-label="Fresh"><g transform="translate(12 12) rotate(-30)">' +
+      '<path d="M0-7.5C4.2-7.5 7.5-4.2 7.5 0S4.2 7.5 0 7.5C-1.4 7.5-2.8 4.7-2.8 0S-1.4-7.5 0-7.5Z" fill="#2ecc71"/>' +
+      '<path d="M0-6.6V6.6M0-3.7l-1.9 1.9M0-.9l-2.1 1.6M0 1.9l-1.9 1.4M0-3.7l3.3 2.1M0-.9l4.2 2.8M0 1.9l3.8 2.3" fill="none" stroke="#1a8f4e" stroke-width=".35" stroke-linecap="round"/></g></svg>',
     '⇔': '<svg viewBox="0 0 24 24" aria-label="Tamanho">' +
       '<rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/>' +
       '<line x1="12" y1="4" x2="12" y2="20" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2" stroke-opacity=".5"/>' +
@@ -1119,9 +1123,9 @@
     }, true);
     var semTexto = 0;
     // ⌥ X e ⌥ E (27/11/2026, pedido do dono): ⌥ X pergunta e só fecha a aba (a sessão segue e volta pelo Início); ⌥ E
-    // pergunta e encerra de vez; ⌥ P (16/12/2026) abre o fresh ao lado no projeto. O tmux (User12/User13) pede ao abas.sh. Pelo e.code: no Mac o Option+X vira ≈ e o Option+E
+    // pergunta e encerra de vez; ⌥ P (16/12/2026) e ⌥ F (22/12/2026) abrem o fresh ao lado no projeto. O tmux (User12/User13) pede ao abas.sh. Pelo e.code: no Mac o Option+X vira ≈ e o Option+E
     // é tecla morta. Com o painel aberto não faz nada.
-    [['KeyX', '\x1b[87~'], ['KeyE', '\x1b[86~'], ['KeyP', '\x1b[84~']].forEach(function (a) {
+    [['KeyX', '\x1b[87~'], ['KeyE', '\x1b[86~'], ['KeyP', '\x1b[84~'], ['KeyF', '\x1b[84~']].forEach(function (a) {
       window.addEventListener('keydown', function (e) {
         if (e.code !== a[0] || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
         if (e.target && e.target.tagName === 'INPUT') return;

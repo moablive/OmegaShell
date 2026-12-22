@@ -21,7 +21,7 @@
 #                                                   com elas ou põe num grupo que já existe; a seleção fica em @juntar
 #   abas.sh juntar_ok  <socket> <@janela>           cria o grupo com o nome digitado (@juntar_nome)
 #   abas.sh juntar_por <socket> <@janela> <grupo>   põe as marcadas no grupo
-#   abas.sh editor   <socket> <@janela> <cliente>   o ⌥ P e o ✎ do ⌥ Tab: fresh ao lado no projeto (avisa se não há)
+#   abas.sh editor   <socket> <@janela> <cliente>   o ⌥ P, o ⌥ F e o Fresh do ⌥ Tab: fresh ao lado no projeto (avisa se não há)
 #   abas.sh renomear <socket> <@janela> <cliente>   o ✏️ Renomear… e o ⌥ R (03/11/2026): pede o nome no campo do painel
 #   abas.sh renomeado  <socket> <@janela>           aba de sessão: renomeia a sessão (omega renomear); comum: apelido @aba_nome
 #   abas.sh vizinha  <socket> <@janela> <e|d>       o ⌥ ← / ⌥ → (19/11/2026): vai para a aba à esquerda/direita na barra
@@ -289,6 +289,7 @@ case $acao in
           'atalhos|⌥ X|Fechar a aba|só tira da barra; reabre pelo Início|-' \
           'atalhos|⌥ E|Encerrar a aba|sai da sessão de vez; pede confirmação|-' \
           'atalhos|⌥ P|Abrir o editor (fresh) ao lado|no projeto da sessão; avisa se não há projeto|-' \
+          'atalhos|⌥ F|Abrir o Fresh ao lado|o mesmo que o ⌥ P|-' \
           'atalhos|⌥ R|Renomear a aba||-' \
           'atalhos|⌥ C|Cor da aba|Tab anda pelas cores|-' \
           'atalhos|⌥ G|Agrupar abas||-' \
@@ -389,7 +390,7 @@ case $acao in
         'tamanho do painel|⊞|Igualar todos||E' 'tamanho do painel|⛶|Tela cheia / voltar||F' \
         'ações|✏️|Renomear…||r' 'ações|▦|Grupo…||g' 'ações|⫼|Dividir|escolhe a aba|d' 'ações|➕|Nova janela|shell aqui|n' \
         'ações|🖥️|Nova sessão…|servidor e nome|N' \
-        "ações|✎|Abrir projeto no editor|$ed_d|$ed_k" "ações|⌧|Fechar editor|$fe_d|$fe_k" \
+        "ações|fresh|Fresh|$ed_d|$ed_k" "ações|⌧|Fechar editor|$fe_d|$fe_k" \
         "ações|✕|Fechar shell|${pfixa:+aba fixa}|$([[ -n $pfixa ]] && echo - || echo x)" \
         "ações|⏻|Encerrar aba|$enc_d|$enc_k"
       menu_teclas \
@@ -405,7 +406,7 @@ case $acao in
         "⫼ Dividir (escolher a aba)" d "run-shell \"$lib/botoes.sh abas $sock #{client_tty} #{session_name}\"" \
         "+ Nova janela (shell aqui)" n 'new-window -c "#{pane_current_path}"' \
         "🖥️ Nova sessão… (servidor e nome)" N "$nova" \
-        "✎ Abrir projeto no editor (fresh)" p "$ed_cmd" \
+        "✎ Fresh (editor)" p "$ed_cmd" \
         "$([[ -n $fe_cmd ]] || echo -)⌧ Fechar editor" f "$fe_cmd" \
         "#{?@pfixa,-,}✕ Fechar shell" x "$(pergunta "fechar este shell ($janela)?") ; confirm-before -p \"fechar este shell (#W)? y/n\" kill-pane" \
         "⏻ Encerrar aba" e "$enc_cmd"
@@ -446,7 +447,7 @@ case $acao in
       "janela|✏️|Renomear…|$([[ -n $jfixa ]] && echo 'aba fixa')|$([[ -n $jfixa ]] && echo - || echo r)" \
       "janela|✕|Fechar shell|${pfixa:+aba fixa}|$([[ -n $pfixa ]] && echo - || echo x)" \
       "janela|⏻|Encerrar aba|$enc_d|$enc_k" \
-      "janela|✎|Abrir projeto no editor|$ed_d|$ed_k" \
+      "janela|fresh|Fresh|$ed_d|$ed_k" \
       "janela|⌧|Fechar editor|$fe_d|$fe_k" \
       'organizar|▦|Grupo…||g' "organizar|⇄|Mover|$([[ $aberto == mover ]] && echo 'aberto abaixo')|m" \
       'organizar|⇔|Tamanho…||t' \
@@ -460,7 +461,7 @@ case $acao in
       "#{?@jfixa,-,}✏️ Renomear…" r "run-shell \"$lib/abas.sh renomear $sock $w $cliente\"" \
       "#{?@pfixa,-,}✕ Fechar shell" x "$(pergunta "fechar este shell ($janela)?") ; confirm-before -p \"fechar este shell (#W)? y/n\" kill-pane" \
       "#{?@jfixa,-,}⏻ Encerrar aba" e "$enc_cmd" \
-      "#{?@jfixa,-,}✎ Abrir projeto no editor (fresh)" p "$ed_cmd" \
+      "#{?@jfixa,-,}✎ Fresh (editor)" p "$ed_cmd" \
       "$([[ -n $fe_cmd ]] || echo -)⌧ Fechar editor" f "$fe_cmd" \
       "" \
       "▦ Grupo…" g "run-shell \"$lib/abas.sh menu $sock $w $cliente\"" \
