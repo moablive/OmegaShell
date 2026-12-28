@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import GoogleAuthAviso from '@/components/GoogleAuthAviso.vue';
 import TwoFactorEnroll from '@/components/TwoFactorEnroll.vue';
-import { NOME_NO_HUB, abrirTerminal, concluirEntradaPeloCofre, hub, irAoCofreParaEntrar, recusa, traduzir } from '@/sessao';
+import { NOME_NO_HUB, abrirTerminal, hub, recusa, traduzir } from '@/sessao';
 
 /**
  * Login do CloudShell pelo LoginHUB, com os três desfechos do /auth/login:
@@ -31,12 +31,6 @@ const porEmail = computed(() => {
 });
 
 onMounted(async () => {
-  // Volta do cofre do LoginHUB: a assinatura veio no `#` e vira sessão antes de qualquer outra coisa.
-  try {
-    await concluirEntradaPeloCofre();
-  } catch (e) {
-    erro.value = traduzir(e);
-  }
   // Sessão guardada (ou renovável) abre o terminal direto.
   try {
     const aberto = await abrirTerminal();
@@ -66,19 +60,6 @@ async function entrar() {
     erro.value = traduzir(e);
   } finally {
     senha.value = '';
-    carregando.value = false;
-  }
-}
-
-async function entrarPeloCofre() {
-  if (carregando.value) return;
-  carregando.value = true;
-  erro.value = null;
-  try {
-    // A página sai do OmegaShell; `carregando` só volta se o cofre não abriu.
-    await irAoCofreParaEntrar();
-  } catch (e) {
-    erro.value = traduzir(e);
     carregando.value = false;
   }
 }
@@ -152,11 +133,6 @@ async function enrolado() {
       <input v-model="senha" type="password" required autocomplete="current-password" placeholder="Senha" />
       <p v-if="erro" class="erro">{{ erro }}</p>
       <button type="submit" :disabled="carregando">{{ carregando ? 'Entrando…' : 'Entrar' }}</button>
-      <!-- Entrada pelo cofre do LoginHUB: o cofre abre com a digital do aparelho e assina a entrada. -->
-      <button type="button" class="link" :disabled="carregando" @click="entrarPeloCofre">
-        <!-- logo oficial do LoginHUB (apps/ui/public/favicon.svg do hub) -->
-        <svg width="16" height="16" style="vertical-align: -3px; margin-right: 6px" viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="120" fill="#2563EB"/><path fill="#fff" d="M256 64C256 64 416 96 416 224C416 339.6 348.6 428.6 256 448C163.4 428.6 96 339.6 96 224C96 96 256 64 256 64Z"/><circle cx="256" cy="200" r="30" fill="#2563EB"/><path fill="#2563EB" d="M256 240L230 320H282L256 240Z"/></svg>Entrar pelo cofre do LoginHUB
-      </button>
       <p class="nota">Login da Astral Wave (LoginHUB) com verificação em duas etapas.</p>
     </form>
   </div>
