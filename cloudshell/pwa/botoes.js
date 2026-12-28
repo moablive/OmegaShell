@@ -1123,9 +1123,10 @@
     }, true);
     var semTexto = 0;
     // ⌥ X e ⌥ E (27/11/2026, pedido do dono): ⌥ X pergunta e só fecha a aba (a sessão segue e volta pelo Início); ⌥ E
-    // pergunta e encerra de vez; ⌥ P (16/12/2026) e ⌥ F (22/12/2026) abrem o fresh ao lado no projeto. O tmux (User12/User13) pede ao abas.sh. Pelo e.code: no Mac o Option+X vira ≈ e o Option+E
+    // pergunta e encerra de vez; ⌥ P (16/12/2026) e ⌥ F (22/12/2026) abrem o fresh ao lado no projeto; ⌥ K (27/12/2026)
+    // abre o menu 🔍 Codex… da aba (revisar, do contra, status, resultado). O tmux (User12/User13/User15/User16) pede ao abas.sh. Pelo e.code: no Mac o Option+X vira ≈ e o Option+E
     // é tecla morta. Com o painel aberto não faz nada.
-    [['KeyX', '\x1b[87~'], ['KeyE', '\x1b[86~'], ['KeyP', '\x1b[84~'], ['KeyF', '\x1b[84~']].forEach(function (a) {
+    [['KeyX', '\x1b[87~'], ['KeyE', '\x1b[86~'], ['KeyP', '\x1b[84~'], ['KeyF', '\x1b[84~'], ['KeyK', '\x1b[83~']].forEach(function (a) {
       window.addEventListener('keydown', function (e) {
         if (e.code !== a[0] || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
         if (e.target && e.target.tagName === 'INPUT') return;

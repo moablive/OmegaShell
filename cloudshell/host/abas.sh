@@ -25,6 +25,9 @@
 #   abas.sh renomear <socket> <@janela> <cliente>   o ✏️ Renomear… e o ⌥ R (03/11/2026): pede o nome no campo do painel
 #   abas.sh renomeado  <socket> <@janela>           aba de sessão: renomeia a sessão (omega renomear); comum: apelido @aba_nome
 #   abas.sh vizinha  <socket> <@janela> <e|d>       o ⌥ ← / ⌥ → (19/11/2026): vai para a aba à esquerda/direita na barra
+#   abas.sh codex    <socket> <@janela> <review|adversarial|status|result>
+#                                                   o 🔍 Codex… e o ⌥ K (27/12/2026): digita no Claude da aba um comando
+#                                                   do plugin openai/codex-plugin-cc; só em aba de Claude
 # Todo menu daqui sai em botões no navegador (botoes.sh, visual do Cmd+Tab, 26/10/2026): o clique num botão só
 # digita a tecla do item. Desde 19/11/2026 (pedido do dono: "volta e meia mostra partes do antigo menu dropdown;
 # nada disso deveria ter mais") não há mais o menu em texto do tmux (display-menu) atrás dos botões: as teclas do
@@ -46,6 +49,14 @@ t() { tmux -S "$sock" "$@"; }
 id_ok() { [[ $1 =~ ^@[0-9]+$ ]]; }
 # Nome de grupo: letras (com acento), números, _ . - e até 15; nada de | , # } (quebram a barra).
 nome_ok() { [[ $1 =~ ^[[:alnum:]_.-]{1,15}$ ]]; }
+# Aba com um Claude? (27/12/2026, para o 🔍 Codex): no OmegaShell o painel da aba roda "omega entrar" e o Claude fica
+# na sessão de dentro (aqui, no bf ou no Mac, por ssh) — o programa do painel é bash, não claude. Quem sabe a verdade é
+# a opção @omega_ia, que o omega grava na aba a cada leitura das sessões (claude, gemini, terminal). Num tmux comum,
+# sem omega, vale o programa do painel. Sem um dos dois o Codex não aparece: o plugin é do Claude Code.
+tem_claude() {
+  [[ $(t display -p -t "$1" '#{@omega_ia}' 2>/dev/null) == claude ]] && return 0
+  [[ $(t display -p -t "$1" '#{pane_current_command}' 2>/dev/null) == *claude* ]]
+}
 # Botões do menu no navegador ($cliente = tty do cliente tmux, já conferido): tipo tmux, id, título, itens.
 # CS_ABRE=1: todo menu daqui nasce de um clique (☰ menu, ⌥ C, um botão): o painel abre na hora (27/10/2026).
 btn() { CS_ABRE=1 "$lib/botoes.sh" cliente "$cliente" tmux "$@"; }
@@ -221,6 +232,27 @@ case $acao in
       /usr/local/bin/omega ocultar "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" || exit 0
     fi
     t kill-window -t "$w" ;;
+  codex)
+    # 🔍 Codex (27/12/2026, pedido do dono: "aplique esse plugin no meu omega shell"): digita na sessão do Claude desta
+    # aba um comando do plugin oficial openai/codex-plugin-cc — /codex:review (revisão só leitura),
+    # /codex:adversarial-review (a revisão do contra), /codex:status e /codex:result. Como todo botão do OmegaShell,
+    # isto só DIGITA: o texto entra na caixa do Claude igual ao dono digitando, nenhum shell roda aqui e nada sai do
+    # tmux. Quem dispara a revisão é o Claude, e ela exige o login do dono no Codex (codex login --device-auth).
+    # As duas revisões vão com --background: o Claude não fica travado esperando; o resultado sai pelo 📄 Codex: resultado.
+    id_ok "$w" || exit 0
+    [[ ${4:-} == @(review|adversarial|status|result) ]] || exit 0
+    case $4 in
+      review)      txt='/codex:review --background' ;;
+      adversarial) txt='/codex:adversarial-review --background' ;;
+      status)      txt='/codex:status' ;;
+      result)      txt='/codex:result' ;;
+    esac
+    if ! tem_claude "$w"; then
+      t display-message -d 3500 "esta aba não tem um Claude: o Codex é plugin do Claude Code"; exit 0
+    fi
+    t send-keys -t "$w" -l "$txt"
+    t send-keys -t "$w" Enter
+    t display-message -d 2500 "Codex · $txt" ;;
   painel|mover)
     # O "☰ menu" da barra (26/10/2026, pedido do dono): montado aqui para o ⇄ Mover abrir como
     # dropdown DENTRO dele — o tmux não tem submenu em cascata, então o mesmo menu reabre no mesmo
@@ -229,7 +261,7 @@ case $acao in
     cliente=${4:-}
     if [[ $acao == mover ]]; then aberto=mover para=${5:-}; else aberto=${5:-} para=${6:-}; fi
     [[ $cliente =~ ^/dev/pts/[0-9]+$ ]] || exit 0
-    [[ -z $aberto || $aberto == @(mover|tamanho|cor|contexto|atalhos|encerrar|fechar) ]] || exit 0
+    [[ -z $aberto || $aberto == @(mover|tamanho|cor|contexto|atalhos|encerrar|fechar|codex) ]] || exit 0
     [[ -z $para || $para == [edcf] ]] || exit 0
     base="$lib/abas.sh painel $sock $w $cliente"
     titulo="aba $NOMEF"
@@ -261,6 +293,9 @@ case $acao in
       ed_k=p ed_d="fresh ao lado, no projeto da sessão"
       ed_cmd="run-shell \"$lib/abas.sh editor $sock $w $cliente\""
     fi
+    # 🔍 Codex (27/12/2026, pedido do dono): as ações do plugin do Codex, só em aba com um Claude; nas outras o item
+    # já vem apagado (o - no lugar da tecla), como o ✎ Fresh nas fixas.
+    if tem_claude "$w"; then cx_k=k cx_d='revisar esta sessão pelo Codex'; else cx_k=- cx_d='só em aba do Claude'; fi
     # ⌥ X e ⌥ E (27/11/2026, pedido do dono): ⌥ X (fechar) só tira a aba do painel, pergunta antes, e a sessão segue
     # viva — o omega a anota em ~/.omega/abas-ocultas (não recria a aba) e o Início reabre; ⌥ E (encerrar) é o
     # encerramento completo (aba de sessão: omega encerrar, com a pergunta Sim/Não; aba comum: confirma e mata a aba).
@@ -292,6 +327,7 @@ case $acao in
           'atalhos|⌥ F|Abrir o Fresh ao lado|o mesmo que o ⌥ P|-' \
           'atalhos|⌥ R|Renomear a aba||-' \
           'atalhos|⌥ C|Cor da aba|Tab anda pelas cores|-' \
+          'atalhos|⌥ K|Codex na sessão do Claude|revisar, do contra, status, resultado|-' \
           'atalhos|⌥ G|Agrupar abas||-' \
           'atalhos|⌥ V|Dividir a tela|pergunta qual aba|-' \
           'atalhos|⌥ ←|Aba da esquerda||-' \
@@ -300,6 +336,24 @@ case $acao in
           'atalhos|⌥ Esc|Cancelar o menu||-' \
           'atalhos|↩|Voltar ao menu||b'
         menu_teclas 'Voltar ao menu' b "run-shell \"$base\""
+        exit 0 ;;
+      codex)
+        # ⌥ K e o 🔍 Codex… do ☰ menu (27/12/2026, pedido do dono: "aplique esse plugin no meu omega shell"): as quatro
+        # ações do plugin openai/codex-plugin-cc na sessão do Claude desta aba. Cada botão só digita a tecla; quem manda
+        # o texto ao Claude é o "abas.sh codex" (send-keys), e a revisão em si só roda depois do login do dono no Codex.
+        if ! tem_claude "$w"; then t display-message -d 3500 "o Codex só roda em aba do Claude"; exit 0; fi
+        btn codex "Codex · $janela" \
+          'codex|🔍|Codex: revisar|/codex:review --background (só leitura)|r' \
+          'codex|🥊|Codex: do contra|/codex:adversarial-review --background|x' \
+          'codex|📊|Codex: status|/codex:status|s' \
+          'codex|📄|Codex: resultado|/codex:result|d' \
+          'codex|↩️|Voltar ao menu||b'
+        menu_teclas \
+          'Codex: revisar' r "run-shell \"$lib/abas.sh codex $sock $w review\"" \
+          'Codex: do contra' x "run-shell \"$lib/abas.sh codex $sock $w adversarial\"" \
+          'Codex: status' s "run-shell \"$lib/abas.sh codex $sock $w status\"" \
+          'Codex: resultado' d "run-shell \"$lib/abas.sh codex $sock $w result\"" \
+          '' 'Voltar ao menu' b "run-shell \"$base\""
         exit 0 ;;
       tamanho)
         btn tamanho "tamanho do painel · $janela" 'tamanho|◧|Metade||m' 'tamanho|▯|1/3 (estreito)||1' \
@@ -391,6 +445,7 @@ case $acao in
         'ações|✏️|Renomear…||r' 'ações|▦|Grupo…||g' 'ações|⫼|Dividir|escolhe a aba|d' 'ações|➕|Nova janela|shell aqui|n' \
         'ações|🖥️|Nova sessão…|servidor e nome|N' \
         "ações|fresh|Fresh|$ed_d|$ed_k" "ações|⌧|Fechar editor|$fe_d|$fe_k" \
+        "codex|🔍|Codex…|$cx_d|$cx_k" \
         "ações|✕|Fechar shell|${pfixa:+aba fixa}|$([[ -n $pfixa ]] && echo - || echo x)" \
         "ações|⏻|Encerrar aba|$enc_d|$enc_k"
       menu_teclas \
@@ -408,6 +463,7 @@ case $acao in
         "🖥️ Nova sessão… (servidor e nome)" N "$nova" \
         "✎ Fresh (editor)" p "$ed_cmd" \
         "$([[ -n $fe_cmd ]] || echo -)⌧ Fechar editor" f "$fe_cmd" \
+        "$([[ $cx_k == - ]] && echo -)🔍 Codex…" k "run-shell \"$base codex\"" \
         "#{?@pfixa,-,}✕ Fechar shell" x "$(pergunta "fechar este shell ($janela)?") ; confirm-before -p \"fechar este shell (#W)? y/n\" kill-pane" \
         "⏻ Encerrar aba" e "$enc_cmd"
       exit 0
@@ -449,6 +505,7 @@ case $acao in
       "janela|⏻|Encerrar aba|$enc_d|$enc_k" \
       "janela|fresh|Fresh|$ed_d|$ed_k" \
       "janela|⌧|Fechar editor|$fe_d|$fe_k" \
+      "codex|🔍|Codex…|$cx_d|$cx_k" \
       'organizar|▦|Grupo…||g' "organizar|⇄|Mover|$([[ $aberto == mover ]] && echo 'aberto abaixo')|m" \
       'organizar|⇔|Tamanho…||t' \
       'ajuda|⌨️|Mostrar todos os comandos||h' \
@@ -463,6 +520,7 @@ case $acao in
       "#{?@jfixa,-,}⏻ Encerrar aba" e "$enc_cmd" \
       "#{?@jfixa,-,}✎ Fresh (editor)" p "$ed_cmd" \
       "$([[ -n $fe_cmd ]] || echo -)⌧ Fechar editor" f "$fe_cmd" \
+      "$([[ $cx_k == - ]] && echo -)🔍 Codex…" k "run-shell \"$base codex\"" \
       "" \
       "▦ Grupo…" g "run-shell \"$lib/abas.sh menu $sock $w $cliente\"" \
       "${mov[@]}" \

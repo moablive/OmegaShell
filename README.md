@@ -23,7 +23,15 @@ O app abre direto na tela de Sessões: sem página inicial no caminho.
   vermelho = falhou) e arquivamento automático do que terminou bem.
 - **Tudo em botões, no estilo do Cmd+Tab do Mac.** Segurar **⌥ Option + Tab** abre o painel da aba atual;
   Tab anda, soltar o ⌥ abre. **⌥ C** abre a paleta de cores da aba, **⌥ R** renomeia a aba (campo no painel, com o
-  nome atual; o logo do servidor fica) e **⌥ G** agrupa abas escolhendo em caixinhas.
+  nome atual; o logo do servidor fica), **⌥ G** agrupa abas escolhendo em caixinhas e **⌥ K** abre as ações do
+  Codex na aba do Claude (abaixo).
+- **Revisão pelo Codex, de dentro da aba do Claude.** Numa aba de sessão do Claude o painel ganha **🔍 Codex…**
+  (⌥ K): **🔍 revisar** (`/codex:review --background`, só leitura), **🥊 do contra**
+  (`/codex:adversarial-review --background`), **📊 status** e **📄 resultado**. É o plugin oficial
+  [openai/codex-plugin-cc](https://github.com/openai/codex-plugin-cc) do Claude Code; o botão só **digita** o
+  comando na caixa do Claude, como todo o resto — nenhum comando sai da página. Só aparece em aba de Claude
+  (a opção `@omega_ia` que o omega grava), e precisa do `codex` instalado e do login da conta no próprio
+  computador (`codex login --device-auth`). Revisão manda trecho do seu código à OpenAI: decida por projeto.
 - **Estado vindo do próprio Claude, não da tela.** Um hook do Claude Code (`omega/omega-estado`) grava o estado
   de cada sessão (trabalhando, pedindo permissão, pergunta, pronto), a ferramenta em uso e os tokens gastos; o
   omega lê isso antes de olhar o terminal. Sessão pedindo permissão ganha **✅ Sim / ✖ Não** no cartão, sem abrir
