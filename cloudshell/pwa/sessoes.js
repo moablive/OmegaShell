@@ -457,10 +457,8 @@
   // segue direto para o terminal, como sempre — não há painel a abrir à toa.
   // Arquitetura: OmegaShell/docs/estudos/sessao-por-voz.md.
   function temVoz(b) { return /^awlsrv/i.test(b.g) && typeof window.csVoz === 'function'; }
-  // 30/12/2026 (pedido do dono: "ficar todos juntos ao clicar no +, e falta um botão de fechar"): um diálogo só com
-  // Claude, Gemini, Só o terminal e (no awlsrv) Sessão por voz. A escolha de IA vai pelo omega como se digitada: "n<n>"
-  // e, já na fila do terminal, o número do "abrir com" (1 Claude, 2 Gemini, 3 terminal); o nome da sessão segue no painel dele.
   function pedeNova(b) {
+    if (!temVoz(b)) { envia('n' + b.n); return; }
     fechaNome();
     modal = tag('div', 'nmv', null, raiz);
     var p = tag('div', 'p', null, modal);
@@ -468,17 +466,12 @@
     logo(b.g, p, b.img);
     tag('div', 'h', b.nome, p);
     var bts = tag('div', 'bts', null, p);
-    function abre(k) { fechaNome(); envia('n' + b.n); setTimeout(function () { digita(k + '\r'); }, 200); }
-    var ops = [[null, '✳️ Claude', function () { abre(1); }],
-               [null, '✦ Gemini', function () { abre(2); }],
-               [null, '⌨️ Só o terminal', function () { abre(3); }]];
-    if (temVoz(b)) ops.push(['ok', '🎙️ Sessão por voz', function () { fechaNome(); window.csVoz(); }]);
-    ops.push(['canc', '✕ Fechar', fechaNome]);
-    ops.forEach(function (x) {
+    [[null, '⌨️ Terminal', function () { fechaNome(); envia('n' + b.n); }],
+     ['ok', '🎙️ Sessão por voz', function () { fechaNome(); window.csVoz(); }]].forEach(function (x) {
       var bt = tag('button', x[0], x[1], bts); bt.type = 'button';
       bt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[2](); });
     });
-    if (temVoz(b)) tag('div', 'c', 'a sessão por voz conversa com o Hermes deste servidor pelo microfone, com as mesmas skills e o mesmo Conselho do Telegram', p);
+    tag('div', 'c', 'a sessão por voz conversa com o Hermes deste servidor pelo microfone, com as mesmas skills e o mesmo Conselho do Telegram', p);
     modal.addEventListener('mousedown', function (ev) { if (ev.target === modal) { ev.preventDefault(); fechaNome(); } });
     p.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Escape') { ev.preventDefault(); fechaNome(); } });
   }
