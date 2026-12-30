@@ -1,6 +1,6 @@
 [package]
 name = "omegashell-desktop"
-version = "0.2.2"
+version = "0.2.3"
 description = "App do OmegaShell para Mac e Windows (Tauri 2): janela própria para omegashell.astralwavelabel.com"
 license = "MIT"
 repository = "https://github.com/moablive/OmegaShell"
