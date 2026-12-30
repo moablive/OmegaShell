@@ -910,6 +910,17 @@
       if (!apertado) return;
       setTimeout(function () { apertado = false; if (pendente) { var m = pendente; pendente = null; recebe(m); } }, 0);
     }
+    // Esc cancela a janela aberta (nome, nova sessão, servidor, contas, auditoria) esteja o foco onde estiver (30/12/2026,
+    // pedido do dono: "ao clicar Esc a operação deve ser cancelada, pois isso é um app"). Antes só valia com o foco dentro
+    // dela: no app do Mac (WebKit) clicar num botão não dá foco a ele, e o Esc ia para o terminal.
+    window.addEventListener('keydown', function cancelaModal(e) {
+      if (e.key !== 'Escape' || !modal || e.isComposing) return;
+      if (document.querySelector('#csb.on') || document.querySelector('#csv.on')) return;   // painel ou voz por cima: o Esc é deles
+      e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+      if (aud) fechaAud(true);
+      else if (contas) { fechaContas(); modal = null; }
+      else fechaNome();
+    }, true);
     document.addEventListener('keydown', teclado, true);
   }
   if (document.body) monta(); else document.addEventListener('DOMContentLoaded', monta);
