@@ -22,6 +22,39 @@
     (document.head || document.documentElement).appendChild(vp);
   }
 
+  // Som de clique (30/12/2026, pedido do dono: "o mesmo que o LoginHUB usa"): o "tic" do toque.rs da tela do LoginHUB,
+  // com as mesmas notas, volume e tempos. Sintetizado (Web Audio), sem arquivo; sem áudio, tudo segue igual.
+  // Um ouvinte só, no documento e na CAPTURA: vários botões daqui param o evento (stopPropagation) no próprio clique.
+  // As abas da barra são desenho do terminal, não botões: o botoes.js (barraClique) chama window.csTic.
+  var SOM_ALVO = 'button,[role="button"],input[type="submit"],input[type="button"],summary,a[href],#cs-dp label,' +
+    '#css .ord span,#css .fx,#css .ac span,#csb .mv,#csv .conf span';
+  var SOM_MUDO = ':disabled,[aria-disabled="true"],.off,#csb .b.x';
+  var somCtx = null, somUltimo = 0;
+  function somNota(freq, ini) {
+    var i = somCtx.currentTime + ini, o = somCtx.createOscillator(), g = somCtx.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, i);
+    g.gain.exponentialRampToValueAtTime(0.12, i + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, i + 0.07);
+    o.connect(g); g.connect(somCtx.destination);
+    o.start(i); o.stop(i + 0.08);
+  }
+  function tic() {
+    var agora = Date.now();
+    if (agora - somUltimo < 40) return;   // o clique num <label> se repete no campo dele: um som só
+    somUltimo = agora;
+    try {
+      if (!somCtx) somCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (somCtx.state !== 'running') { var p = somCtx.resume(); if (p && p.catch) p.catch(function () {}); }
+      somNota(880, 0); somNota(1320, 0.045);
+    } catch (e) {}
+  }
+  window.csTic = tic;
+  document.addEventListener('click', function (e) {
+    var el = e.target && e.target.closest && e.target.closest(SOM_ALVO);
+    if (el && !el.matches(SOM_MUDO)) tic();
+  }, true);
+
   // A tela de Sessões (sessoes.js) entra por aqui: o sub_filter do nginx.conf já está no limite de tamanho.
   // logos.js (os logos dos servidores embutidos, gerado por pwa/servidores/gerar-logos.sh) vem antes, em ordem.
   // rede.js (30/10/2026): conexão que não trava na troca de Wi-Fi.
@@ -32,7 +65,8 @@
   // pedida (sem capa nem tela de Sessões) e carrega o divisao.js só para repassar à página principal o ⌥ V / ⫼ Dividir (o botão ▦ é só da principal).
   var painel = false;
   try { painel = !!new URLSearchParams(location.search).get('painel'); } catch (e) {}
-  ['/botoes.js', '/logos.js', '/sessoes.js', '/rede.js'].concat(['/divisao.js']).forEach(function (u) {
+  // voz.js (28/12/2026): a tela da Sessão por voz, aberta pelo ＋ do cartão do servidor (sessoes.js).
+  ['/botoes.js', '/logos.js', '/sessoes.js', '/rede.js', '/voz.js'].concat(['/divisao.js']).forEach(function (u) {
     var ss = document.createElement('script'); ss.src = u + '?v=__CS_V__'; ss.async = false;
     (document.head || document.documentElement).appendChild(ss);
   });
@@ -94,7 +128,7 @@
   var versao = null, tecla = 0;
   document.addEventListener('keydown', function () { tecla = Date.now(); }, true);
   function confere() {
-    Promise.all(['/botoes.js', '/inicio.js', '/sessoes.js', '/logos.js', '/rede.js', '/divisao.js'].map(function (u) {
+    Promise.all(['/botoes.js', '/inicio.js', '/sessoes.js', '/logos.js', '/rede.js', '/divisao.js', '/voz.js'].map(function (u) {
       return fetch(u, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
         return r.ok ? (r.headers.get('etag') || r.headers.get('last-modified') || '') : '';
       });

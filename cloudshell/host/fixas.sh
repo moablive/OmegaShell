@@ -14,7 +14,7 @@ set -u
 casa=/home/awlsrv
 locks=$casa/.cache/cloudshell
 lib=/usr/local/lib/cloudshell
-t() { tmux -u -L cloudshell -f "$lib/tmux.conf" "$@"; }
+t() { tmux -u -L cloudshell -f "$lib/tmux.conf" "$@" 9>&-; }
 
 # Chat do 📜 Conselheiro Ômega. Desde 26/10/2026 o Hermes é do awlsrv (/home/awlsrv/.hermes),
 # então o chat abre direto, sem sudo nem senha.
@@ -71,7 +71,7 @@ repor() {
     (
       flock -n 9 || exit 0   # o sessao.sh está abrindo esta sessão: ele mesmo garante as fixas
       touch "$locks/$s.repor"
-      garante "$s"
+      garante "$s" 9>&-
       for c in $(t list-clients -t "=$s" -F '#{client_name}'); do
         t display-message -c "$c" -d 1500 "conselho, omega e sh são fixas: a aba foi reaberta"
       done

@@ -41,7 +41,8 @@ flock 9
 # Marcador: entre criar a janela conselho e o attach a sessão fica com 0 clientes; o
 # fechar-conselho.sh (hook de detach de OUTRA sessão) pula sessão marcada há menos de 15 s.
 touch "$locks/$sessao.abrindo"
-/usr/local/lib/cloudshell/fixas.sh garante "$sessao"
+# 9>&-: impede que fixas.sh e o daemon tmux herdem o FD do flock e prendam o lock para sempre.
+/usr/local/lib/cloudshell/fixas.sh garante "$sessao" 9>&-
 flock -u 9
 exec 9>&-
 

@@ -806,6 +806,7 @@
   // a troca de aba — era o que matava a animação antiga).
   function barraClique(e) {
     var nome = abaNoMouse(e), a = null, i;
+    if (nome && e.button === 0 && window.csTic) window.csTic();   // o "tic" do LoginHUB (inicio.js)
     if (!nome || !fantasmas) return;
     for (i = 0; i < abasAgora.length; i++) if (abasAgora[i].nome === nome) a = abasAgora[i];
     var tela = t.element.querySelector('.xterm-screen'); if (!a || !tela) return;
@@ -1131,8 +1132,13 @@
         if (e.code !== a[0] || !e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;
         if (e.target && e.target.tagName === 'INPUT') return;
         e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
-        semTexto = Date.now() + 400;
+        semTexto = Date.now() + 1200;
+        // Tecla segurada repete o keydown: cada repetição abria outra aba "encerrar-…" (30/12/2026); só a 1ª vale.
+        if (e.repeat) return;
         if (!aberto) digita(a[1]);
+      }, true);
+      window.addEventListener('keyup', function (e) {
+        if (e.code === a[0]) semTexto = Date.now() + 600;   // o acento morto compõe ao soltar a tecla
       }, true);
     });
     // Tecla morta do Mac (⌥ E = ´): o navegador ainda compõe o acento e o xterm o digitava na sessão (um ´ ficava no

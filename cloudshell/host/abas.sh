@@ -43,8 +43,17 @@ lib=/usr/local/lib/cloudshell
 
 acao=${1:-}; sock=${2:-}
 # Só o socket de um servidor tmux da conta, e ids no formato do tmux: nada vira comando sem conferir.
-[[ $sock =~ ^/tmp/tmux-[0-9]+/[A-Za-z0-9._-]+$ && -S $sock ]] || exit 0
+# /private/tmp no Mac (centro local do app, 29/12/2026).
+[[ $sock =~ ^(/private)?/tmp/tmux-[0-9]+/[A-Za-z0-9._-]+$ && -S $sock ]] || exit 0
 t() { tmux -S "$sock" "$@"; }
+# Paleta do ⌥ C e do menu do botão direito (30/12/2026, pedido do dono: "precisa de uma paleta maior de cor"): 24 cores,
+# nome:tecla do ⌥ C:tecla do botão direito:hex. As 8 primeiras são as de sempre; as teclas não repetem as das ações.
+PALETA_COR=(Vermelho:v:V:ff5c7a Laranja:l:L:ffa94d Amarelo:a:A:ffd43b Verde:g:G:69db7c Azul:z:Z:4dabf7
+            Ciano:c:C:3bc9db Rosa:r:R:f783ac Cinza:i:I:adb5bd
+            Bordô:b:B:c92a2a Coral:o:O:ff8787 Pêssego:y:Y:ffc9a0 Dourado:d:D:f0c040 Lima:u:U:a9e34b
+            Oliva:k:K:94a03c Menta:e:Q:96f2d7 Turquesa:t:T:20c997 Céu:s:S:74c0fc Índigo:n:5:5c7cfa
+            Violeta:w:W:b197fc Lavanda:j:J:d0bfff Magenta:x:X:e64de6 Marrom:h:H:b07a4f Ardósia:3:3:6c7a89
+            Branco:4:4:f1f3f5)
 
 id_ok() { [[ $1 =~ ^@[0-9]+$ ]]; }
 # Nome de grupo: letras (com acento), números, _ . - e até 15; nada de | , # } (quebram a barra).
@@ -213,7 +222,7 @@ case $acao in
     # ⌥ P (16/12/2026, pedido do dono): fresh ao lado, no projeto da sessão. Sessão sem projeto detectado: avisa e não
     # divide (omega projeto sai 1). Aba comum: fresh na pasta do painel; fixa: avisa.
     id_ok "$w" || exit 0
-    [[ ${4:-} =~ ^/dev/pts/[0-9]+$ ]] || exit 0
+    [[ ${4:-} =~ ^/dev/(pts/[0-9]+|ttys[0-9]+)$ ]] || exit 0
     if [[ -n $(t display -p -t "$w" '#{@jfixa}') ]]; then t display-message -d 2500 "aba fixa: não abre o editor"; exit 0; fi
     sc=$(t list-panes -t "$w" -F '#{pane_index} #{pane_start_command}' | awk '$1 == 1 { $1 = ""; print; exit }')
     if [[ $sc =~ omega\ entrar\ ([A-Za-z0-9_]+)\ ([A-Za-z0-9._-]+) ]]; then
@@ -260,7 +269,7 @@ case $acao in
     #   painel <socket> <@janela> <cliente> [mover [e|d|c|f]]   (mover … = painel … mover …)
     cliente=${4:-}
     if [[ $acao == mover ]]; then aberto=mover para=${5:-}; else aberto=${5:-} para=${6:-}; fi
-    [[ $cliente =~ ^/dev/pts/[0-9]+$ ]] || exit 0
+    [[ $cliente =~ ^/dev/(pts/[0-9]+|ttys[0-9]+)$ ]] || exit 0
     [[ -z $aberto || $aberto == @(mover|tamanho|cor|contexto|atalhos|encerrar|fechar|codex) ]] || exit 0
     [[ -z $para || $para == [edcf] ]] || exit 0
     base="$lib/abas.sh painel $sock $w $cliente"
@@ -278,8 +287,8 @@ case $acao in
     fe_cmd=${fe_cmd% ; }
     if [[ -n $fe_cmd ]]; then fe_k=f fe_d='fecha o fresh desta aba'; else fe_k=- fe_d='sem editor aberto'; fi
     if [[ $sessao_cmd =~ omega\ entrar\ ([A-Za-z0-9_]+)\ ([A-Za-z0-9._-]+) ]]; then
-      enc_k=e enc_d="sessão ${BASH_REMATCH[2]}: sai e fecha"
-      enc_cmd="new-window -n encerrar-${BASH_REMATCH[2]} -e OMEGA_ABAS=1 \"/usr/local/bin/omega encerrar ${BASH_REMATCH[1]} ${BASH_REMATCH[2]}\""
+      enc_k=e enc_d="⌥ E · finaliza de vez"
+      enc_cmd="run-shell \"$base encerrar\""
     elif [[ -n $jfixa ]]; then enc_k=- enc_d='aba fixa' enc_cmd=''
     else
       enc_k=e enc_d='fecha a aba inteira'
@@ -305,7 +314,14 @@ case $acao in
       if [[ $sessao_cmd =~ omega\ entrar\ ([A-Za-z0-9_]+)\ ([A-Za-z0-9._-]+) ]]; then
         sconta=${BASH_REMATCH[1]} ssessao=${BASH_REMATCH[2]}
         if [[ $aberto == encerrar ]]; then
-          t new-window -n "encerrar-$ssessao" -e OMEGA_ABAS=1 "/usr/local/bin/omega encerrar $sconta $ssessao"
+          # Sem aba nova (30/12/2026, pedido do dono: "a modal já cumpre esse papel"): o omega encerrar roda num popup de
+          # 1 célula, sem borda, só para ter um terminal que leia as teclas dos botões; quem aparece é o painel da modal.
+          # @encerrando trava o ⌥ E repetido enquanto a pergunta está aberta.
+          if [[ -z $(t display -p -t "$w" '#{@encerrando}') ]]; then
+            t set -w -t "$w" @encerrando 1
+            t display-popup -B -E -c "$cliente" -w 1 -h 1 -e OMEGA_ABAS=1 -e "TMUX_PANE=$w" "/usr/local/bin/omega encerrar $sconta $ssessao" || true
+            t set -wu -t "$w" @encerrando 2>/dev/null || true
+          fi
         else
           t run-shell -C "$(pergunta "fechar só a aba $janela? A sessão continua e volta pelo Início.") ; confirm-before -t $cliente -p \"fechar só a aba (#W)? y/n\" \"run-shell '$lib/abas.sh ocultar $sock $w'\""
         fi
@@ -366,9 +382,8 @@ case $acao in
         # ⌥ C (27/10/2026: abre esta paleta em vez de passar para a próxima cor); nas fixas a cor não muda.
         if [[ -n $jfixa ]]; then t display-message "a aba $janela é fixa: fica sempre azul"; exit 0; fi
         args=() bt=()
-        for c in Vermelho:v:ff5c7a:🟥 Laranja:l:ffa94d:🟧 Amarelo:a:ffd43b:🟨 Verde:g:69db7c:🟩 Azul:z:4dabf7:🟦 \
-                 Ciano:c:3bc9db:🩵 Rosa:r:f783ac:🩷 Cinza:i:adb5bd:⬜; do
-          IFS=: read -r cn ck ch ce <<< "$c"
+        for c in "${PALETA_COR[@]}"; do
+          IFS=: read -r cn ck _ ch <<< "$c"
           args+=("$cn" "$ck" "set -w -t $w @cor \"#$ch\"")
           bt+=("cor|#$ch|$cn||$ck")   # ícone = a cor: a página desenha uma esfera dela
         done
@@ -431,9 +446,8 @@ case $acao in
       [[ -z $para ]] || exit 0
       [[ -z $jfixa ]] || exit 0
       args=() bt=()
-      for c in Vermelho:V:ff5c7a Laranja:L:ffa94d Amarelo:A:ffd43b Verde:G:69db7c Azul:Z:4dabf7 \
-               Ciano:C:3bc9db Rosa:R:f783ac Cinza:I:adb5bd; do
-        IFS=: read -r cn ck ch <<< "$c"
+      for c in "${PALETA_COR[@]}"; do
+        IFS=: read -r cn _ ck ch <<< "$c"
         args+=("$cn" "$ck" "set -w -t $w @cor \"#$ch\"")
         bt+=("cor|#$ch|$cn||$ck")
       done
@@ -442,11 +456,11 @@ case $acao in
         "mover · $((p + 1)) de $n|⇤|Para o começo||${ini:-Home}" "mover · $((p + 1)) de $n|⇥|Para o fim||${fim:-End}" \
         'tamanho do painel|◧|Metade||M' 'tamanho do painel|▯|1/3 (estreito)||1' 'tamanho do painel|▭|2/3 (largo)||2' \
         'tamanho do painel|⊞|Igualar todos||E' 'tamanho do painel|⛶|Tela cheia / voltar||F' \
-        'ações|✏️|Renomear…||r' 'ações|▦|Grupo…||g' 'ações|⫼|Dividir|escolhe a aba|d' 'ações|➕|Nova janela|shell aqui|n' \
+        'ações|✏️|Renomear…|⌥ R|r' 'ações|▦|Grupo…||g' 'ações|⫼|Dividir|escolhe a aba|d' 'ações|➕|Nova janela|shell aqui|n' \
         'ações|🖥️|Nova sessão…|servidor e nome|N' \
         "ações|fresh|Fresh|$ed_d|$ed_k" "ações|⌧|Fechar editor|$fe_d|$fe_k" \
         "codex|🔍|Codex…|$cx_d|$cx_k" \
-        "ações|✕|Fechar shell|${pfixa:+aba fixa}|$([[ -n $pfixa ]] && echo - || echo x)" \
+        "ações|✕|Fechar shell|${pfixa:+aba fixa}${pfixa:-⌥ X · fica no servidor}|$([[ -n $pfixa ]] && echo - || echo x)" \
         "ações|⏻|Encerrar aba|$enc_d|$enc_k"
       menu_teclas \
         "${args[@]}" 'Padrão' P "set -wu -t $w @cor" \
@@ -500,8 +514,8 @@ case $acao in
     (( ${#mabas[@]} )) && mabas+=("")
     btn painel "aba $janela" "${bfix[@]}" 'janela|🖥️|Nova sessão…|servidor e nome|N' \
       'janela|➕|Nova janela|shell aqui|n' 'janela|⫼|Dividir|escolhe a aba|d' \
-      "janela|✏️|Renomear…|$([[ -n $jfixa ]] && echo 'aba fixa')|$([[ -n $jfixa ]] && echo - || echo r)" \
-      "janela|✕|Fechar shell|${pfixa:+aba fixa}|$([[ -n $pfixa ]] && echo - || echo x)" \
+      "janela|✏️|Renomear…|$([[ -n $jfixa ]] && echo 'aba fixa' || echo '⌥ R')|$([[ -n $jfixa ]] && echo - || echo r)" \
+      "janela|✕|Fechar shell|${pfixa:+aba fixa}${pfixa:-⌥ X · fica no servidor}|$([[ -n $pfixa ]] && echo - || echo x)" \
       "janela|⏻|Encerrar aba|$enc_d|$enc_k" \
       "janela|fresh|Fresh|$ed_d|$ed_k" \
       "janela|⌧|Fechar editor|$fe_d|$fe_k" \
@@ -531,13 +545,13 @@ case $acao in
     # "☰ CloudShell" da barra: abre só a página inicial do navegador (27/10/2026, pedido do dono; até então era o
     # menu das janelas fixas, que agora ficam nos cartões da página inicial).
     cliente=${4:-}
-    [[ $cliente =~ ^/dev/pts/[0-9]+$ ]] || exit 0
+    [[ $cliente =~ ^/dev/(pts/[0-9]+|ttys[0-9]+)$ ]] || exit 0
     "$lib/botoes.sh" inicio "$cliente" ;;
   juntar)
     # ⌥ G (27/10/2026, pedido do dono: "agrupar, escolhendo as sessões, visualmente parecido com a seleção de cor"):
     # cada aba é uma caixinha na cor dela; o clique marca/desmarca (✓) e o menu reabre no mesmo lugar, como o ⇄ Mover.
     cliente=${4:-} op=${5:-} alvo=${6:-}
-    [[ $cliente =~ ^/dev/pts/[0-9]+$ ]] || exit 0
+    [[ $cliente =~ ^/dev/(pts/[0-9]+|ttys[0-9]+)$ ]] || exit 0
     [[ -z $op || $op == @(marca|limpa) ]] || exit 0
     eu="$lib/abas.sh"; base="$eu juntar $sock $w $cliente"
     sel=$(t show -v -t "$w" @juntar 2>/dev/null || true)
@@ -606,7 +620,7 @@ case $acao in
     # na aba de sessão o omega voltava o nome da sessão). Agora: campo ✎ no painel, já com o nome atual, junto com o
     # command-prompt (como o Novo grupo…); o que se digita vira o apelido @aba_nome e o nome da janela não muda.
     cliente=${4:-}
-    [[ $cliente =~ ^/dev/pts/[0-9]+$ ]] || exit 0
+    [[ $cliente =~ ^/dev/(pts/[0-9]+|ttys[0-9]+)$ ]] || exit 0
     if [[ -n $(t display -p -t "$w" '#{@jfixa}') ]]; then t display-message "a aba $(t display -p -t "$w" '#W') é fixa: o nome não muda"; exit 0; fi
     atual=$(t display -p -t "$w" '#{?@aba_nome,#{@aba_nome},#{s/^(awlsrv|bf|mac|pdv)-//:window_name}}')
     if [[ -n $(t display -p -t "$w" '#{@omega_sid}') ]]; then
@@ -642,7 +656,7 @@ case $acao in
     fi ;;
   menu)
     cliente=${4:-}
-    [[ $cliente =~ ^/dev/pts/[0-9]+$ ]] || exit 0
+    [[ $cliente =~ ^/dev/(pts/[0-9]+|ttys[0-9]+)$ ]] || exit 0
     atual=$(t show -wv -t "$w" @grupo 2>/dev/null || true); nome_ok "$atual" || atual=
     r=$(t show -v -t "$s" @recolhidos 2>/dev/null || true)
     eu="$lib/abas.sh"

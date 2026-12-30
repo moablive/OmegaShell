@@ -445,9 +445,35 @@
         ev.preventDefault(); ev.stopPropagation();
         if (x[2] === 'on') { pedeNome(b); return; }
         if (x[2] === 'oc') { pedeContas(b); return; }
+        if (x[2] === 'n') { pedeNova(b); return; }
         envia(x[2] + b.n);
       });
     });
+  }
+
+  // ＋ Nova sessão (28/12/2026, pedido do dono, por voz: "um botão de mais que inicia uma sessão por áudio, para eu
+  // bater papo com ele pelo microfone do telefone"): o ＋ passa a perguntar ⌨️ Terminal ou 🎙️ Sessão por voz.
+  // A voz só existe no servidor onde o backend mora (awlsrv, que tem a GPU e o hermes do dono); nos outros o ＋
+  // segue direto para o terminal, como sempre — não há painel a abrir à toa.
+  // Arquitetura: OmegaShell/docs/estudos/sessao-por-voz.md.
+  function temVoz(b) { return /^awlsrv/i.test(b.g) && typeof window.csVoz === 'function'; }
+  function pedeNova(b) {
+    if (!temVoz(b)) { envia('n' + b.n); return; }
+    fechaNome();
+    modal = tag('div', 'nmv', null, raiz);
+    var p = tag('div', 'p', null, modal);
+    tag('div', 't', 'Nova sessão', p);
+    logo(b.g, p, b.img);
+    tag('div', 'h', b.nome, p);
+    var bts = tag('div', 'bts', null, p);
+    [[null, '⌨️ Terminal', function () { fechaNome(); envia('n' + b.n); }],
+     ['ok', '🎙️ Sessão por voz', function () { fechaNome(); window.csVoz(); }]].forEach(function (x) {
+      var bt = tag('button', x[0], x[1], bts); bt.type = 'button';
+      bt.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); x[2](); });
+    });
+    tag('div', 'c', 'a sessão por voz conversa com o Hermes deste servidor pelo microfone, com as mesmas skills e o mesmo Conselho do Telegram', p);
+    modal.addEventListener('mousedown', function (ev) { if (ev.target === modal) { ev.preventDefault(); fechaNome(); } });
+    p.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Escape') { ev.preventDefault(); fechaNome(); } });
   }
   function envia(cmd) {
     raiz.classList.add('enviando');
@@ -855,8 +881,8 @@
   function teclado(e) {
     if (!raiz.classList.contains('on')) return;
     if (modal) return;   // ✏️ Nome na tela aberto: as teclas são do campo
-    // Botões do ⌥ Tab por cima: as teclas são deles.
-    if (document.querySelector('#csb.on')) return;
+    // Botões do ⌥ Tab ou a tela de voz por cima: as teclas são deles.
+    if (document.querySelector('#csb.on') || document.querySelector('#csv.on')) return;
     if (e.code === 'Tab' && e.altKey) return;   // ⌥ Tab: os botões do botoes.js abrem por cima desta tela
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var k = e.key, n = vis.length;

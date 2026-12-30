@@ -67,9 +67,39 @@ declare -A R_HOST=([bf]=srv2 [mac]=mac [pdv]=pdv-casadecarnes) R_DONO=([bf]=srv2
 # Shell de login das sessões novas: zsh em todos, menos no PDV (Ubuntu do WSL2 só com bash, 06/11/2026).
 declare -A R_SHELL=([pdv]=bash)
 BF=srv2 BF_DONO=srv2 BF_HOME=/home/srv2
+# Conta dos ~/sh do 1º bloco da lista sh (o 2º é sempre o bf). Aqui é o dono deste servidor; no centro do Mac, o awlsrv.
+SH_CONTA=$DONO_SH
+# Opções a mais do ssh para os remotos (vazio aqui; o centro do Mac põe o ControlMaster).
+SSH_EXTRA=()
+# Centro LOCAL do app do Mac (29/12/2026, pedido do dono: "se um servidor cair deve cair só as sessões daquele
+# servidor e não de tudo"). Com OMEGA_CENTRO=mac este mesmo omega roda no Mac, dentro do OmegaShell.app: o Mac é o
+# servidor local e o awlsrv vira um remoto como o bf, cada um pelo seu ssh direto do Mac. O awlsrv fora do ar
+# derruba só as abas awlsrv-*; as do bf, do PDV e do Mac seguem. Fora do app (OMEGA_CENTRO vazio) nada muda.
+if [[ ${OMEGA_CENTRO:-} == mac ]]; then
+  HOST_CURTO=mac CONTAS=("$EU") DONO_SH=$EU HOME_SH=$HOME
+  REMOTOS=(awlsrv bf pdv)
+  R_HOST=([awlsrv]=awlsrv [bf]=srv2 [pdv]=pdv-casadecarnes)
+  R_DONO=([awlsrv]=awlsrv [bf]=srv2 [pdv]=pdv)
+  R_HOME=([awlsrv]=/home/awlsrv [bf]=/home/srv2 [pdv]=/home/pdv)
+  SH_CONTA=awlsrv
+  # A auditoria dos ~/sh mora no awlsrv (os ~/sh rodam lá): o Mac só consulta, não tem banco para configurar.
+  AUD_REMOTO=awlsrv
+  # Cadastro de servidores (＋ Novo servidor, ordem e nomes) é o do awlsrv: o Mac guarda uma cópia (cadastro_sincroniza).
+  CAD_SRV=awlsrv CADASTRO=$HOME/.cache/omega/cadastro
+  # Uma conexão por servidor, reaproveitada pela lista (a cada 3 s) e pelas abas: menos espera e menos login no sshd.
+  mkdir -p -m 700 "$HOME/.cache/omega"
+  SSH_EXTRA=(-o ControlMaster=auto -o "ControlPath=$HOME/.cache/omega/cm-%C" -o ControlPersist=120)
+fi
 remoto() { [[ -n ${R_HOST[${1:-}]:-} ]]; }
-casa() { if remoto "$1"; then echo "${R_HOME[$1]}"; elif [[ $1 == root ]]; then echo /root; else echo "/home/$1"; fi; }
+# Remoto que não respondeu na última volta da lista (R_ESTADO ✗): quem chama pula o ssh, que só esperaria o tempo limite.
+fora_do_ar() { remoto "$1" && [[ ${R_ESTADO[$1]:-} == *✗* ]]; }
+casa() {
+  if remoto "$1"; then echo "${R_HOME[$1]}"; elif [[ $1 == "$EU" ]]; then echo "$HOME"
+  elif [[ $1 == root ]]; then echo /root; else echo "/home/$1"; fi
+}
 servidor_de() { remoto "$1" && echo "${R_HOST[$1]}" || echo "$HOST_CURTO"; }
+# Servidor dos ~/sh do 1º bloco (awlsrv aqui e também no centro do Mac).
+SH_SRV=$(servidor_de "$SH_CONTA")
 
 # Servidores cadastrados pelo botão "＋ Novo servidor" da tela de Sessões (10/12/2026): um .conf por servidor em
 # ~/.config/omega/servidores.d (ID, NOME, HOST, USUARIO, PORTA, CHAVE, HOME_REMOTA), lido linha a linha (nunca com
@@ -78,20 +108,116 @@ servidor_de() { remoto "$1" && echo "${R_HOST[$1]}" || echo "$HOST_CURTO"; }
 OMEGA_CFG=$HOME_SH/.config/omega
 SRV_D=$OMEGA_CFG/servidores.d SSH_D=$OMEGA_CFG/ssh.d ICONES_D=$OMEGA_CFG/icones
 extras_carrega() {
-  local f k v ID USUARIO HOME_REMOTA
-  [[ -d $SRV_D ]] || return 0
-  for f in "$SRV_D"/*.conf; do
+  local d=${1:-$SRV_D} f k v ID USUARIO HOME_REMOTA HOST PORTA
+  [[ -d $d ]] || return 0
+  for f in "$d"/*.conf; do
     [[ -f $f && ! -L $f && $(stat -c %U "$f") == "$DONO_SH" ]] || continue
-    ID='' USUARIO='' HOME_REMOTA=''
+    ID='' USUARIO='' HOME_REMOTA='' HOST='' PORTA=22
     while IFS='=' read -r k v; do
-      case $k in ID) ID=$v ;; USUARIO) USUARIO=$v ;; HOME_REMOTA) HOME_REMOTA=$v ;; esac
+      case $k in ID) ID=$v ;; USUARIO) USUARIO=$v ;; HOME_REMOTA) HOME_REMOTA=$v ;; HOST) HOST=$v ;; PORTA) PORTA=$v ;; esac
     done < "$f"
     [[ $ID =~ ^[a-z0-9][a-z0-9-]{0,23}$ && $USUARIO =~ ^[a-z_][a-z0-9_-]{0,31}$ && $HOME_REMOTA =~ ^/[A-Za-z0-9._/-]+$ ]] || continue
+    [[ $HOST =~ ^[A-Za-z0-9][A-Za-z0-9.:-]{0,251}$ && $PORTA =~ ^[0-9]{1,5}$ ]] || continue
     [[ -z ${R_HOST[$ID]:-} && $ID != "$HOST_CURTO" ]] || continue
     REMOTOS+=("$ID"); R_HOST[$ID]=$ID; R_DONO[$ID]=$USUARIO; R_HOME[$ID]=$HOME_REMOTA
   done
 }
 extras_carrega
+# ── Cadastro do awlsrv no centro do Mac (29/12/2026, pedido do dono: "ajuste para os novos também ficarem
+# independentes"). O ＋ Novo servidor do OmegaShell web grava no awlsrv; o Mac copia esse cadastro para
+# ~/.cache/omega/cadastro (a cada minuto, com o menu aberto) e cada servidor dele vira um remoto do Mac, com ssh
+# DIRETO do Mac (alias em ~/.cache/omega/cadastro-ssh, incluído no ~/.ssh/config) e a chave do Mac (~/.ssh/id_ed25519).
+# Se o servidor ainda não aceita essa chave, o awlsrv (que já entra nele) põe a chave PÚBLICA do Mac no
+# authorized_keys de lá, uma vez (omega autorizar-chave). Com o awlsrv fora do ar, vale a última cópia: os
+# servidores dele seguem abrindo. Os cadastrados pelo próprio app do Mac continuam só no Mac (a chave é do Mac).
+CAD_SSH=$HOME/.cache/omega/cadastro-ssh CAD_CHAVE=$HOME/.ssh/id_ed25519
+[[ -n ${CADASTRO:-} ]] && extras_carrega "$CADASTRO/servidores.d"
+# Gera um Host por servidor do cadastro e põe o Include no ~/.ssh/config do Mac (uma vez, com backup).
+cadastro_ssh() {
+  local f k v ID HOST USUARIO PORTA cfg=$HOME/.ssh/config novo
+  novo=$(mktemp -d "$HOME/.cache/omega/cadastro-ssh.XXXXXX") || return 1
+  for f in "$CADASTRO"/servidores.d/*.conf; do
+    [[ -f $f ]] || continue
+    ID='' HOST='' USUARIO='' PORTA=22
+    while IFS='=' read -r k v; do
+      case $k in ID) ID=$v ;; HOST) HOST=$v ;; USUARIO) USUARIO=$v ;; PORTA) PORTA=$v ;; esac
+    done < "$f"
+    [[ $ID =~ ^[a-z0-9][a-z0-9-]{0,23}$ && $HOST =~ ^[A-Za-z0-9][A-Za-z0-9.:-]{0,251}$ && $USUARIO =~ ^[a-z_][a-z0-9_-]{0,31}$ && $PORTA =~ ^[0-9]{1,5}$ ]] || continue
+    printf 'Host %s\n    HostName %s\n    User %s\n    Port %s\n    IdentityFile %s\n    StrictHostKeyChecking accept-new\n    ServerAliveInterval 10\n' \
+      "$ID" "$HOST" "$USUARIO" "$PORTA" "$CAD_CHAVE" > "$novo/$ID.conf"
+  done
+  chmod 700 "$novo"; rm -rf "$CAD_SSH.velho"; [[ -d $CAD_SSH ]] && mv "$CAD_SSH" "$CAD_SSH.velho"; mv "$novo" "$CAD_SSH"; rm -rf "$CAD_SSH.velho"
+  compgen -G "$CAD_SSH/*.conf" >/dev/null || return 0
+  if ! grep -qs 'omega/cadastro-ssh' "$cfg"; then
+    mkdir -p "$OMEGA_CFG/backups" "${cfg%/*}"; chmod 700 "${cfg%/*}"
+    [[ -f $cfg ]] && cp -p "$cfg" "$OMEGA_CFG/backups/ssh_config-$(date +%Y%m%d-%H%M%S)"
+    { printf 'Include ~/.cache/omega/cadastro-ssh/*.conf\n\n'; cat "$cfg" 2>/dev/null || true; } > "$cfg.novo" && chmod 600 "$cfg.novo" && mv -f "$cfg.novo" "$cfg"
+  fi
+}
+# Traz o cadastro do awlsrv (servidores + servidores.d). Mudou → grava a cópia, refaz os Host e marca
+# cadastro.mudou (o menu se reinicia para mostrar). Depois confere o acesso do Mac a cada servidor do cadastro.
+cadastro_sincroniza() {
+  [[ -n ${CADASTRO:-} ]] || return 0
+  local tmp linha nome=-  f id saida
+  exec 7>"$HOME/.cache/omega/cadastro.lock"; flock -n 7 || return 0
+  # Ordem/nome mudados no Mac com o awlsrv fora: manda antes de trazer (senão a cópia de lá desfaz).
+  if [[ -f $HOME/.cache/omega/cadastro.ordem-pendente && -f $CADASTRO/servidores ]]; then
+    como "$CAD_SRV" bash -c 'umask 077; mkdir -p ~/.config/omega && cat > ~/.config/omega/servidores.novo && mv -f ~/.config/omega/servidores.novo ~/.config/omega/servidores' \
+      < "$CADASTRO/servidores" >/dev/null 2>&1 && rm -f "$HOME/.cache/omega/cadastro.ordem-pendente"
+  fi
+  tmp=$(mktemp -d "$HOME/.cache/omega/cadastro.XXXXXX") || return 1
+  mkdir -p "$tmp/servidores.d"
+  # Cada arquivo vem depois de uma linha "\x1e<nome>"; só servidores e servidores.d/<id>.conf.
+  if ! como "$CAD_SRV" bash -c 'cd ~/.config/omega 2>/dev/null || exit 0; for f in servidores servidores.d/*.conf; do [[ -f $f && ! -L $f ]] && { printf "\036%s\n" "$f"; cat "$f"; }; done; exit 0' \
+      </dev/null > "$tmp/tudo" 2>/dev/null; then
+    rm -rf "$tmp"; return 1
+  fi
+  while IFS= read -r linha; do
+    if [[ $linha == $'\x1e'* ]]; then
+      nome=${linha#$'\x1e'}
+      [[ $nome == servidores || $nome =~ ^servidores\.d/[a-z0-9][a-z0-9-]{0,23}\.conf$ ]] || nome=-
+      [[ $nome != - ]] && : > "$tmp/$nome"
+      continue
+    fi
+    [[ $nome != - ]] && printf '%s\n' "$linha" >> "$tmp/$nome"
+  done < "$tmp/tudo"
+  rm -f "$tmp/tudo"; chmod -R go-rwx "$tmp"
+  if ! diff -rq "$tmp" "$CADASTRO" >/dev/null 2>&1; then
+    rm -rf "$CADASTRO.velho"; [[ -d $CADASTRO ]] && mv "$CADASTRO" "$CADASTRO.velho"; mv "$tmp" "$CADASTRO"; rm -rf "$CADASTRO.velho"
+    cadastro_ssh
+    date +%s%N > "$HOME/.cache/omega/cadastro.mudou"
+  else
+    rm -rf "$tmp"
+    [[ -d $CAD_SSH ]] || cadastro_ssh
+  fi
+  # Acesso do Mac: servidor do cadastro que recusa a chave do Mac → o awlsrv autoriza (uma tentativa por dia).
+  [[ -r $CAD_CHAVE.pub ]] || return 0
+  for f in "$CAD_SSH"/*.conf; do
+    [[ -f $f ]] || continue
+    id=${f##*/}; id=${id%.conf}
+    [[ -n $(find "$HOME/.cache/omega" -maxdepth 1 -name "autorizar-$id" -mmin -1440 2>/dev/null) ]] && continue
+    saida=$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$id" true 2>&1 </dev/null) && continue
+    [[ $saida == *"Permission denied"* ]] || continue
+    touch "$HOME/.cache/omega/autorizar-$id"
+    como "$CAD_SRV" omega autorizar-chave "$id" < "$CAD_CHAVE.pub" >/dev/null 2>&1 || true
+  done
+}
+# Lado do awlsrv: põe a chave PÚBLICA que vem no stdin no authorized_keys do servidor cadastrado <id>, entrando nele
+# com a chave do cadastro. Só uma linha de chave pública, só para servidor do cadastro deste dono.
+autorizar_chave() {
+  local id=$1 k f c v CHAVE='' HOST='' USUARIO='' PORTA=22
+  [[ $id =~ ^[a-z0-9][a-z0-9-]{0,23}$ && $EU == "$DONO_SH" ]] || { echo "✗ uso: omega autorizar-chave <id> < chave.pub" >&2; return 2; }
+  f=$SRV_D/$id.conf
+  [[ -f $f && ! -L $f ]] || { echo "✗ $id não está no cadastro" >&2; return 1; }
+  IFS= read -r k || true
+  [[ $k =~ ^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)\ [A-Za-z0-9+/]+=*(\ [A-Za-z0-9._@+-]{0,80})?$ ]] || { echo "✗ chave pública inválida" >&2; return 1; }
+  while IFS='=' read -r c v; do
+    case $c in CHAVE) CHAVE=$v ;; HOST) HOST=$v ;; USUARIO) USUARIO=$v ;; PORTA) PORTA=$v ;; esac
+  done < "$f"
+  ssh -F /dev/null -o BatchMode=yes -o ConnectTimeout=8 -o IdentitiesOnly=yes -i "$CHAVE" -p "$PORTA" "$USUARIO@$HOST" \
+    "umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && { grep -qxF '$k' ~/.ssh/authorized_keys || printf '%s\n' '$k' >> ~/.ssh/authorized_keys; }" </dev/null \
+    && echo "✓ chave autorizada em $id"
+}
 
 # Roda um comando como a conta $1 (sem sudo se já for ela; sudo limpa o ambiente).
 como() {
@@ -107,7 +233,10 @@ como() {
     local a q=''
     for a in "$@"; do q+="'${a//\'/\'\\\'\'}' "; done
     # PATH: no Mac o tmux e o claude ficam fora do PATH do ssh (/usr/local/bin, ~/.local/bin).
-    como "$DONO_SH" ssh "${t[@]}" -o BatchMode=yes -o ConnectTimeout=3 "${R_HOST[$u]}" \
+    # ServerAlive (29/12/2026): servidor que cai no meio derruba a conexão em ~30 s, em vez de deixar a aba congelada;
+    # a aba então espera ele voltar (entrar).
+    como "$DONO_SH" ssh "${t[@]}" -o BatchMode=yes -o ConnectTimeout=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 \
+      "${SSH_EXTRA[@]}" "${R_HOST[$u]}" \
       "export PATH=/usr/local/bin:/opt/homebrew/bin:\$HOME/.local/bin:\$PATH; $q"
     return
   fi
@@ -134,7 +263,7 @@ pausa() {
 # Esta é a própria sessão onde o omega está (tmux padrão do awlsrv)? Anexar nela é espelho infinito.
 propria() {
   local c=$1 s=$2
-  [[ -n ${TMUX:-} && $c == "$EU" && ${TMUX%%,*} == "/tmp/tmux-$(id -u)/default" ]] || return 1
+  [[ -n ${TMUX:-} && $c == "$EU" && ${TMUX%%,*} == @(|/private)"/tmp/tmux-$(id -u)/default" ]] || return 1
   [[ $(tmux display -p '#S' 2>/dev/null) == "$s" ]]
 }
 
@@ -198,6 +327,8 @@ for _r in "${REMOTOS[@]}"; do BLOCOS+=("${R_HOST[$_r]}"); BCONTA+=("$_r"); done;
 # servidor, na ordem de cima para baixo (nome vazio = o do servidor). Gravado pelas teclas ou/ob/on da tela de
 # Sessões (▲ ▼ ✏️ no cabeçalho de cada servidor); servidor que não está no arquivo vai para o fim.
 SERVIDORES_CONF=$(casa "$DONO_SH")/.config/omega/servidores
+# No centro do Mac, a ordem e os nomes são os do awlsrv (a cópia do cadastro); mudar no Mac manda para lá.
+[[ -n ${CADASTRO:-} ]] && SERVIDORES_CONF=$CADASTRO/servidores
 declare -A APELIDO=()
 servidores_le() {
   local -a b=() c=(); local h n i
@@ -216,6 +347,10 @@ servidores_grava() {
   local i
   mkdir -p "${SERVIDORES_CONF%/*}"
   for i in "${!BLOCOS[@]}"; do printf '%s|%s\n' "${BLOCOS[i]}" "${APELIDO[${BLOCOS[i]}]:-}"; done > "$SERVIDORES_CONF"
+  if [[ -n ${CADASTRO:-} ]]; then
+    touch "$HOME/.cache/omega/cadastro.ordem-pendente"
+    ( cadastro_sincroniza >/dev/null 2>&1 & )
+  fi
 }
 servidores_le
 nome_srv() { echo "${APELIDO[$1]:-$1}"; }
@@ -303,12 +438,18 @@ conta_login() {
 AUD_ABRE=''
 AUD_CONF=$OMEGA_CFG/auditoria.conf
 AUD_DET='' AUD_LISTA='' AUD_FILTRO='' AUD_LOG_T='' AUD_LOG_D='' AUD_ZIP_N='' AUD_ZIP_D=''
-AUD_ONCE=$OMEGA_CFG/.aud-once   # contador (vale entre subshells): o texto do log e o zip vão para a página só nas 2 próximas telas
+AUD_ONCE=$OMEGA_CFG/.aud-once
+# No centro do Mac (AUD_REMOTO), cada comando da auditoria roda no servidor dela, e a configuração é a de lá.
+if [[ -n ${AUD_REMOTO:-} ]]; then
+  mkdir -p -m 700 "$OMEGA_CFG"
+  omega-auditoria() { como "$AUD_REMOTO" omega-auditoria "$@" </dev/null; }
+fi
+aud_configurado() { [[ -n ${AUD_REMOTO:-} || -f $AUD_CONF ]]; }   # contador (vale entre subshells): o texto do log e o zip vão para a página só nas 2 próximas telas
 # Consulta o banco UMA vez (ua, uc, ur, ux, ul) e guarda: o menu comum, que redesenha a cada poucos segundos, não toca no banco.
 audit_refresh() {
   local k v b='' n='' u='' r='' f=''
   AUD_DET='' AUD_LISTA=''
-  [[ -f $AUD_CONF ]] || return 0
+  aud_configurado || return 0
   while IFS='=' read -r k v; do
     case $k in banco) b=$v ;; execucoes) n=$v ;; ultima) u=$v ;; retencao) r=$v ;; fila) f=$v ;; erro) b="$v" ;; esac
   done < <(omega-auditoria status 2>/dev/null)
@@ -321,7 +462,7 @@ audit_refresh() {
 audit_itens() {
   local est=nao n
   AUD_ITENS=()
-  [[ -f $AUD_CONF ]] && est=sim
+  aud_configurado && est=sim
   AUD_ITENS+=("auditoria|audit|$est|${AUD_DET:-;;;;}|-")
   [[ -n $AUD_ABRE && $est == sim ]] || return 0
   [[ -n $AUD_LISTA ]] && AUD_ITENS+=("auditoria|audlista|$AUD_FILTRO|$AUD_LISTA|-")
@@ -344,16 +485,27 @@ audit_zip() {   # up<dias>: gera o ZIP em ~/sh/exportar; se couber (até 600 KB)
   local dias=${1:-7} saida z tam
   [[ $dias =~ ^[0-9]{1,5}$ ]] || dias=7
   saida=$(omega-auditoria zip "$dias" 2>&1) || { audit_msg "$saida"; return; }
-  z=$(tail -n1 <<< "$saida"); [[ -f $z ]] || { MENU_MSG="✗ não gerei o ZIP"; return; }
-  tam=$(stat -c %s "$z")
-  AUD_ZIP_N=$z; AUD_ZIP_D=''
-  (( tam <= 600000 )) && AUD_ZIP_D=$(base64 -w0 < "$z")
+  z=$(tail -n1 <<< "$saida")
+  if [[ -n ${AUD_REMOTO:-} ]]; then
+    # O ZIP fica no ~/sh/exportar do servidor da auditoria; a página recebe uma cópia se couber.
+    [[ $z == /* ]] || { MENU_MSG="✗ não gerei o ZIP"; return; }
+    tam=$(como "$AUD_REMOTO" stat -c %s "$z" </dev/null 2>/dev/null) || tam=''
+    [[ $tam =~ ^[0-9]+$ ]] || { MENU_MSG="✗ não gerei o ZIP"; return; }
+    AUD_ZIP_N=$z; AUD_ZIP_D=''
+    (( tam <= 600000 )) && AUD_ZIP_D=$(como "$AUD_REMOTO" base64 -w0 "$z" </dev/null 2>/dev/null)
+  else
+    [[ -f $z ]] || { MENU_MSG="✗ não gerei o ZIP"; return; }
+    tam=$(stat -c %s "$z")
+    AUD_ZIP_N=$z; AUD_ZIP_D=''
+    (( tam <= 600000 )) && AUD_ZIP_D=$(base64 -w0 < "$z")
+  fi
   echo 3 > "$AUD_ONCE"
   MENU_MSG="📦 ZIP gerado: $z ($((tam / 1024)) KB)"
 }
 audit_msg() { MENU_MSG=$(tail -n1 <<< "$1" | cut -c1-180); }
 audit_configura() {   # uc host|porta|banco|usuario|senha em base64
   local host porta banco usuario senha64 senha
+  [[ -z ${AUD_REMOTO:-} ]] || { MENU_MSG="ℹ️ a auditoria é a do $AUD_REMOTO, já configurada lá"; return; }
   IFS='|' read -r host porta banco usuario senha64 <<< "$1"
   senha=$(printf '%s' "$senha64" | base64 -d 2>/dev/null) || senha=''
   [[ -n $senha && $senha != *$'\n'* ]] || { MENU_MSG="✗ senha inválida"; return; }
@@ -425,29 +577,72 @@ bloco_vazio() {
   if [[ -n $r && ${R_ESTADO[$r]:-} == *✗* ]]; then printf '    \e[31msem resposta do ssh\e[0m\n'
   else echo "    (nenhuma sessão aberta)"; fi
 }
+# Última lista boa de cada remoto (29/12/2026): ~/.cache/omega/lista-<conta>.txt, só do dono (pasta 700).
+LISTA_CACHE=$HOME/.cache/omega
+lista_guarda() {
+  mkdir -p -m 700 "$LISTA_CACHE" 2>/dev/null || return 0
+  printf '%s\n' "$2" > "$LISTA_CACHE/lista-$1.txt.novo" && mv -f "$LISTA_CACHE/lista-$1.txt.novo" "$LISTA_CACHE/lista-$1.txt"
+}
+# A guardada, com cada sessão marcada "sem resposta desde HH:MM" e ninguém conectado. O estado de antes fica
+# depois de "estava:" (pronto, trabalhando, esperando você), sem o detalhe: o "permissão" faria a tela mostrar o
+# ✅ Sim / ✖ Não de uma sessão que não dá para alcançar.
+lista_guardada() {
+  local f=$LISTA_CACHE/lista-$1.txt desde
+  [[ -s $f ]] || return 0
+  desde=$(date -r "$f" +%H:%M 2>/dev/null || echo '?')
+  awk -F'|' -v OFS='|' -v d="$desde" 'NF >= 5 {
+      e = $NF
+      if (e ~ /esperando/) e = "esperando você"; else if (e ~ /trabalhando/) e = "trabalhando"
+      else if (e ~ /pronto/) e = "pronto"; else if (e ~ /livre/) e = "livre"; else e = "rodando"
+      $2 = 0; $NF = "⏸ sem resposta desde " d " · estava: " e; print }' "$f"
+}
 terminais_lista() {
   local c l agora n=0 ult att nome cmd st d quando ia saida erro srv todas='' avisos='' dono rc g k gatual=0
   TERMINAIS=()
   agora=$(date +%s)
-  for c in "${CONTAS[@]}" "${REMOTOS[@]}"; do
+  # Remotos em paralelo (29/12/2026): um servidor fora do ar custava o ConnectTimeout dele a cada volta, e a lista
+  # inteira atrasava junto. Cada um responde num arquivo; as contas locais (sudo pode pedir senha na tela) seguem
+  # uma de cada vez, enquanto os remotos respondem.
+  local tmpd; tmpd=$(mktemp -d)
+  local -a pids=()
+  for c in "${REMOTOS[@]}"; do
+    dono=${R_DONO[$c]}
+    ( rc=0; como "$c" env -u TMUX bash -c "$LISTA_TMUX" _ "$dono" >"$tmpd/$c.out" 2>"$tmpd/$c.err" </dev/null || rc=$?
+      echo "$rc" > "$tmpd/$c.rc" ) &
+    pids+=($!)
+  done
+  for c in "${CONTAS[@]}"; do
     # root quase nunca tem sessão e cada consulta é um sudo: vazio, só olha de novo daqui a 60 s (30/10/2026).
     [[ $c == root ]] && (( SECONDS < ${ROOT_VAZIO_ATE:-0} )) && continue
-    erro=$(mktemp); rc=0
-    remoto "$c" && dono=${R_DONO[$c]} || dono=$DONO_SH
-    saida=$(como "$c" env -u TMUX bash -c "$LISTA_TMUX" _ "$dono" 2>"$erro" </dev/null) || rc=$?
+    rc=0
+    como "$c" env -u TMUX bash -c "$LISTA_TMUX" _ "$DONO_SH" >"$tmpd/$c.out" 2>"$tmpd/$c.err" </dev/null || rc=$?
+    echo "$rc" > "$tmpd/$c.rc"
+  done
+  (( ${#pids[@]} )) && wait "${pids[@]}"
+  for c in "${CONTAS[@]}" "${REMOTOS[@]}"; do
+    [[ -f $tmpd/$c.rc ]] || continue
+    rc=$(<"$tmpd/$c.rc"); saida=$(<"$tmpd/$c.out"); erro=$tmpd/$c.err
     if remoto "$c"; then
       # 255 = o ssh não conectou (fora do ar, Mac dormindo, sem Tailscale): aparece no cabeçalho.
-      (( rc == 255 )) && R_ESTADO[$c]='\e[31m✗\e[0m' || R_ESTADO[$c]='\e[32m✓\e[0m'
+      if (( rc == 255 )); then
+        R_ESTADO[$c]='\e[31m✗\e[0m'
+        # Última lista boa desse servidor (29/12/2026): as sessões dele continuam na tela, marcadas como sem
+        # resposta, em vez de sumirem; voltando, a lista de verdade toma o lugar.
+        saida=$(lista_guardada "$c")
+      else
+        R_ESTADO[$c]='\e[32m✓\e[0m'
+        lista_guarda "$c" "$saida"
+      fi
     # sudo que falhou (senha errada, sem permissão) aparece, em vez de virar "nenhuma sessão"
     elif [[ -s $erro ]] && grep -qiE 'sudo:|Sorry, try again|incorrect password|not in the sudoers|is not allowed|password is required|senha' "$erro"; then
       avisos+=$(printf '\e[31m    %s: %s\e[0m' "$c" "$(grep -v '^\s*$' "$erro" | tail -n1)")$'\n'
     fi
-    rm -f "$erro"
     # g = bloco, na ordem da tela (servidores_le; um bloco por servidor, cada um do mais recente ao mais antigo)
     g=$(bloco_de "$c")
     [[ $c == root && -z $saida && $rc == 0 ]] && ROOT_VAZIO_ATE=$((SECONDS + 60))
     [[ -n $saida ]] && todas+=$(sed "s/^/$g|$c|/" <<< "$saida")$'\n'
   done
+  rm -rf "$tmpd"
   printf '\e[32m%s ✓\e[0m' "$HOST_CURTO"
   for c in "${REMOTOS[@]}"; do printf ' · %s %b' "${R_HOST[$c]}" "${R_ESTADO[$c]:-?}"; done
   printf '\n\n'
@@ -488,7 +683,52 @@ entrar() {
   nome_ok "$s" || { echo "nome recusado"; pausa; return; }
   propria "$c" "$s" && { echo "Esta é a sessão onde o omega está rodando."; pausa; return; }
   calado || { echo "Entrando em $s ($c em $(servidor_de "$c")). Para sair sem fechar: Ctrl-b Ctrl-b d"; sleep 1; }
-  tm "$c" -u attach -t "=$s"
+  # Fora do OmegaShell (terminal comum) ou sessão deste servidor: como sempre. As abas de sessão nascem sem o
+  # OMEGA_ABAS (só as janelas fixas o têm), então o teste é estar no tmux do OmegaShell (calado: -L cloudshell).
+  if ! calado || ! remoto "$c"; then tm "$c" -u attach -t "=$s"; return; fi
+  # Aba de sessão remota (29/12/2026, pedido do dono: um servidor que cai derruba só as abas dele): o ssh que cai
+  # (255: servidor fora do ar, rede, ServerAlive estourado) não fecha a aba. Ela fica esperando o servidor voltar e
+  # entra de novo na mesma sessão; se a sessão não existir mais (o servidor reiniciou), avisa e fecha no Enter.
+  # Sair de propósito (Ctrl-b Ctrl-b d, /quit, a sessão acabou) continua fechando a aba, como antes.
+  local rc w=${TMUX_PANE:-} cor desde
+  cor=$([[ -n $w ]] && tmux show -wv -t "$w" @cor 2>/dev/null)
+  # Cor de antes de volta na aba (sem cor = tira a opção).
+  cor_volta() {
+    [[ -n $w ]] || return 0
+    if [[ -n $cor ]]; then tmux set -w -t "$w" @cor "$cor"; else tmux set -wu -t "$w" @cor; fi 2>/dev/null
+  }
+  local rc2
+  while :; do
+    rc=0; tm "$c" -u attach -t "=$s" || rc=$?
+    # O código de saída sozinho não diz se foi queda: com a conexão compartilhada (ControlMaster), o ssh que cai sai
+    # com "Shared connection … closed." e outro código. Então pergunta ao servidor (29/12/2026):
+    #   não responde (255)              → queda: espera ele voltar (abaixo);
+    #   sessão viva, saída com erro      → piscada da rede: entra de novo na hora;
+    #   saída normal, ou a sessão acabou → saiu de propósito (Ctrl-b Ctrl-b d, /quit): fecha a aba, como antes.
+    if (( rc != 255 )); then
+      rc2=0; tm "$c" has-session -t "=$s" </dev/null 2>/dev/null || rc2=$?
+      (( rc2 == 0 && rc != 0 )) && { limpa; continue; }
+      (( rc2 == 255 )) || { cor_volta; return "$rc"; }
+    fi
+    [[ -n $w ]] && tmux set -w -t "$w" @cor "#868e96" 2>/dev/null   # aba cinza enquanto espera
+    desde=$(date +%H:%M)
+    while :; do
+      limpa
+      printf '\e[33m⏸ %s não responde (desde %s).\e[0m\n\n' "$(servidor_de "$c")" "$desde"
+      printf 'A sessão %s continua lá, se o servidor não reiniciou.\n' "$s"
+      printf 'As abas dos outros servidores seguem normais.\n\n'
+      printf '\e[2mTentando de novo a cada 10 s · Ctrl-C fecha só esta aba\e[0m\n'
+      sleep 10
+      rc=0; tm "$c" has-session -t "=$s" </dev/null 2>/dev/null || rc=$?
+      (( rc == 0 )) && { cor_volta; break; }   # voltou: a aba perde o cinza e entra de novo
+      (( rc == 255 )) && continue
+      cor_volta
+      limpa
+      printf '\e[33m✗ %s voltou, mas a sessão %s não existe mais lá (o servidor reiniciou?).\e[0m\n' "$(servidor_de "$c")" "$s"
+      return 1
+    done
+    limpa
+  done
 }
 
 # Tecla n, como no omega do Mac: escolhe o servidor (awlsrv, srv2, mac, pdv-casadecarnes) e se abre com
@@ -670,13 +910,13 @@ sh_lista() {
   local bruto erro rc=0 bf rcbf=0
   SH_ERRO=
   erro=$(mktemp)
-  bruto=$(como "$DONO_SH" bash -c "$LISTA_SH" 2>"$erro" </dev/null) || rc=$?
+  bruto=$(como "$SH_CONTA" bash -c "$LISTA_SH" 2>"$erro" </dev/null) || rc=$?
   printf '\e[1m%-4s %s\e[0m\n' Nº SCRIPT
   [[ -n ${SH_MSG:-} ]] && printf '\e[33m%s\e[0m\n' "$SH_MSG"
-  printf '\e[36m── %s\e[0m\n' "$HOST_CURTO"
+  printf '\e[36m── %s\e[0m\n' "$SH_SRV"
   if (( rc )); then
     # sudo recusado/bloqueado: dizer isso, e não "nada para rodar"
-    SH_ERRO="não consegui ler o ~/sh do $DONO_SH (saída $rc): $(grep -v '^\s*$' "$erro" | tail -n1)"
+    SH_ERRO="não consegui ler o ~/sh do $SH_CONTA (saída $rc): $(grep -v '^\s*$' "$erro" | tail -n1)"
     rm -f "$erro"; SCRIPTS=() FIXOS=() SCRIPTS_BF=()
     printf '    \e[31m✗ %s\e[0m\n' "$SH_ERRO"; return 1
   fi
@@ -696,13 +936,13 @@ sh_lista() {
 sh_escolha() {
   local i na=${#SCRIPTS[@]}
   i=$(indice "$1" $(( na + ${#SCRIPTS_BF[@]} ))) && [[ -n $i ]] || return 1
-  if (( i < na )); then echo "$DONO_SH|${SCRIPTS[i]}"; else echo "bf|${SCRIPTS_BF[i - na]}"; fi
+  if (( i < na )); then echo "$SH_CONTA|${SCRIPTS[i]}"; else echo "bf|${SCRIPTS_BF[i - na]}"; fi
 }
 
 arquivado() {  # $1 = script.sh já validado por nome_ok: rodou OK (está em ~/sh/arquivados com data)?
   local b=${1%.sh}
   nome_ok "$b" || return 1
-  como "$DONO_SH" bash -c 'compgen -G "$HOME/sh/arquivados/$1-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].sh" >/dev/null' _ "$b"
+  como "$SH_CONTA" bash -c 'compgen -G "$HOME/sh/arquivados/$1-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].sh" >/dev/null' _ "$b"
 }
 
 # Roda UM script na sessão tmux sh-<script> do dono do ~/sh, com o rodador do omega do Mac, e
@@ -728,7 +968,7 @@ rodador() {
     && mv -f ~/.cache/omega-sh/rodar.sh.novo ~/.cache/omega-sh/rodar.sh'
 }
 sh_roda() {
-  local a=$1 u=${2:-$DONO_SH} sess casa_u
+  local a=$1 u=${2:-$SH_CONTA} sess casa_u
   FIM=falhou RC=1
   nome_ok "$a" || { printf '✗ nome recusado: %s\n' "$a"; return; }
   casa_u=$(casa "$u")
@@ -1005,7 +1245,7 @@ scripts_botoes() {
   local -a bt=()
   for l in "${SCRIPTS[@]}" "${SCRIPTS_BF[@]}"; do
     IFS='|' read -r a mod k dep <<< "$l"
-    (( n < ${#SCRIPTS[@]} )) && srv=$HOST_CURTO || srv=$BF
+    (( n < ${#SCRIPTS[@]} )) && srv=$SH_SRV || srv=$BF
     if [[ $k == M ]]; then bt+=("$srv · ↻ reutilizáveis|♻️|${a%.sh}|$(sh_idade "$mod")|$((++n))⏎")
     else bt+=("$srv|📜|${a%.sh}|${dep:+depois de ${dep//,/, }}${dep:-$(sh_idade "$mod")}|$((++n))⏎"); fi
   done
@@ -1020,9 +1260,9 @@ sh_idade() {
 tela_sh_botoes() {
   # Cabeçalho de cada servidor (27/10/2026, pedido do dono: a tela de Scripts do CloudShell, pwa/sessoes.js, no
   # visual da de Sessões, um bloco por servidor com o logo). Ícone "servidor" e tecla "-": o painel não desenha.
-  scripts_botoes sh "🧾 sh · scripts" "ações|▶️|Automático|todos do $HOST_CURTO em ordem|t⏎" \
+  scripts_botoes sh "🧾 sh · scripts" "ações|▶️|Automático|todos do $SH_SRV em ordem|t⏎" \
     "ações|🔄|Atualizar||a⏎" "ações|🔑|Senha do sudo|kx = apagar|k⏎" "ações|🗑|Excluir||x⏎" \
-    "$HOST_CURTO|servidor|$(nome_srv "$HOST_CURTO")|${SH_ERRO:+sem resposta}${SH_ERRO:-no ar}|-" \
+    "$SH_SRV|servidor|$(nome_srv "$SH_SRV")|${SH_ERRO:+sem resposta}${SH_ERRO:-no ar}|-" \
     "$BF|servidor|$(nome_srv "$BF")|${SH_BF_ESTADO:-no ar}|-" \
     ${SH_MSG:+"aviso|aviso|${SH_MSG//|//}||-"}
 }
@@ -1035,7 +1275,7 @@ abre_aba() {
   tmux new-window -n "$nome" -c "$HOME" "$cmd"
 }
 sh_abre_aba() {
-  local a=$1 u=${2:-$DONO_SH} nome rc=0
+  local a=$1 u=${2:-$SH_CONTA} nome rc=0
   abas && nome_ok "$a" || return 1
   # Aba sempre com o servidor na frente (26/10/2026, pedido do dono): bf-<script> e awlsrv-<script>.
   nome=${a%.sh}; if remoto "$u"; then nome="$u-$nome"; else nome="$HOST_CURTO-$nome"; fi
@@ -1100,6 +1340,7 @@ abas_sincroniza() {
       [[ $cmd =~ omega\ entrar\ ([A-Za-z0-9_]+)\ ([A-Za-z0-9._-]+) ]] || continue
       c=${BASH_REMATCH[1]} s=${BASH_REMATCH[2]}
       contem "$c" "${CONTAS[@]}" "${REMOTOS[@]}" || continue
+      fora_do_ar "$c" && continue
       sid=$(sessao_id "$c" "$s")
       if [[ -z $sid ]]; then
         marcadas=$(tmux list-windows -F '#{@omega_conta}|#{@omega_sid}' | awk -F'|' -v c="$c" '$1 == c { print $2 }')
@@ -1110,6 +1351,7 @@ abas_sincroniza() {
       [[ -n $sid ]] || continue
       aba_marca "$w" "$c" "$sid"
     fi
+    fora_do_ar "$c" && continue
     novo=$(tm "$c" display -p -t "$sid" '#{session_name}' </dev/null 2>/dev/null) || continue
     nome_ok "$novo" || continue
     novo=$(aba_nome "$c" "$novo")
@@ -1145,6 +1387,7 @@ abas_fixa_terminais() {
     case $ia in Claude) ic=claude ;; Gemini) ic=gemini ;; *) ic=terminal ;; esac
     w=$(awk -F'|' -v n="$nome" '$2 == n { print $1; exit }' <<< "$lista")
     if [[ -z $w ]]; then
+      fora_do_ar "$c" && continue
       sid=$(sessao_id "$c" "$s")
       [[ -n $sid ]] && w=$(awk -F'|' -v c="$c" -v s="$sid" '$4 == c && $5 == s { print $1; exit }' <<< "$lista")
       if [[ -z $w ]]; then
@@ -1164,7 +1407,7 @@ abas_fixa_terminais() {
 tela_sh() {
   sh_lista
   echo
-  printf '\e[1mt\e[0m    ▶️  \e[1mAUTOMÁTICO\e[0m  roda todos os do %s em ordem (dependências primeiro; falha não para a fila, quem depende dela é pulado)\n' "$HOST_CURTO"
+  printf '\e[1mt\e[0m    ▶️  \e[1mAUTOMÁTICO\e[0m  roda todos os do %s em ordem (dependências primeiro; falha não para a fila, quem depende dela é pulado)\n' "$SH_SRV"
   printf '\e[1ma\e[0m    🔄 ATUALIZAR   relê agora (a lista já se atualiza sozinha a cada %s s)\n' "$AO_VIVO"
   printf '\e[1mk\e[0m    🔑 SUDO        grava a senha do sudo deste servidor (kx = apagar)\n'
   printf '\e[1mx\e[0m    🗑  EXCLUIR     tira um script da lista (x5 = o nº 5; vai para ~/sh/excluidos, o histórico fica)\n'
@@ -1241,6 +1484,13 @@ ao_vivo() {
     # Botões no navegador a cada volta (a aba que volta para a frente ganha os dela de novo; a página
     # só redesenha se mudou alguma coisa).
     declare -F "${desenha}_botoes" >/dev/null && na_tela && "${desenha}_botoes"
+    if [[ -n ${CADASTRO:-} && $desenha == tela_menu ]] && abas; then
+      if (( SECONDS >= ${CAD_PROX:-0} )); then CAD_PROX=$((SECONDS + 60)); ( cadastro_sincroniza >/dev/null 2>&1 & ); fi
+      # Cadastro novo do awlsrv: sai, e o laço da janela omega abre o menu de novo já com ele.
+      if [[ $(cat "$HOME/.cache/omega/cadastro.mudou" 2>/dev/null) != "${CAD_VISTO=$(cat "$HOME/.cache/omega/cadastro.mudou" 2>/dev/null)}" ]]; then
+        rm -f "$tela" "$novo"; botoes_some; exit 0
+      fi
+    fi
     prazo=$((SECONDS + AO_VIVO))
     while (( SECONDS < prazo )); do
       IFS= read -rsn1 -t 1 ch; rc=$?
@@ -1457,8 +1707,8 @@ case ${1:-} in
     # Na aba: se o attach falhar, o erro fica na tela até o Enter (senão a aba some na hora).
     entrar "$2" "$3" || { echo; read -rp "Enter = fechar a aba " _ || true; } ;;
   rodar)
-    nome_ok "${2:-}" && [[ ${3:-$DONO_SH} == @("$DONO_SH"|bf) ]] || { echo "uso: omega rodar <script.sh> [bf]" >&2; exit 2; }
-    sh_roda "$2" "${3:-$DONO_SH}"
+    nome_ok "${2:-}" && [[ ${3:-$SH_CONTA} == @("$SH_CONTA"|bf) ]] || { echo "uso: omega rodar <script.sh> [bf]" >&2; exit 2; }
+    sh_roda "$2" "${3:-$SH_CONTA}"
     # Na aba do CloudShell: OK fecha sozinha (3 s para ver o resultado); erro deixa a aba vermelha
     # e espera o Enter; "continua rodando" (saiu com Ctrl-b d) fecha só a aba.
     case $FIM in
@@ -1498,7 +1748,8 @@ case ${1:-} in
     done
     if [[ -z $ia ]]; then
       printf '\e[33m✗ a sessão %s (%s) não está na lista (já fechou?)\e[0m\n' "$3" "$2"
-      read -rp "Enter = fechar a aba " _ || true
+      # No OmegaShell ninguém digita Enter aqui (o ⌥ E repetido deixava abas presas): a aba some sozinha.
+      if calado; then sleep 2; else read -rp "Enter = fechar a aba " _ || true; fi
     else
       MENU_MSG=
       encerrar "$2" "$3" "$ia" "$st" "$att"; botoes_some
@@ -1532,6 +1783,7 @@ case ${1:-} in
     contem "${2:-}" "${CONTAS[@]}" "${REMOTOS[@]}" && nome_ok "${3:-}" || { echo "uso: omega projeto <conta|bf|mac|pdv> <sessão>" >&2; exit 2; }
     projeto_da_sessao "$2" "$3" ;;
   ''|menu) menu ;;
+  autorizar-chave) autorizar_chave "${2:-}" ;;
   -h|--help|ajuda) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "uso: omega [sh|nova|rodar <script.sh>|entrar <conta> <sessão>|encerrar <conta> <sessão>|editor <conta> <sessão>|--help]" >&2; exit 2 ;;
 esac

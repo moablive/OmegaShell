@@ -22,8 +22,10 @@
 set -u
 export LC_ALL=C.UTF-8
 
-tty_ok() { [[ $1 =~ ^/dev/pts/[0-9]+$ && -c $1 && -w $1 ]]; }
-sock_ok() { [[ $1 =~ ^/tmp/tmux-[0-9]+/[A-Za-z0-9._-]+$ && -S $1 ]]; }
+# Terminal do cliente: /dev/pts/N no Linux, /dev/ttysN no Mac (centro local do app, 29/12/2026).
+tty_ok() { [[ $1 =~ ^/dev/(pts/[0-9]+|ttys[0-9]+)$ && -c $1 && -w $1 ]]; }
+# Socket do tmux: /tmp/tmux-UID/… no Linux, /private/tmp/tmux-UID/… no Mac.
+sock_ok() { [[ $1 =~ ^(/private)?/tmp/tmux-[0-9]+/[A-Za-z0-9._-]+$ && -S $1 ]]; }
 sessao_ok() { [[ $1 =~ ^[A-Za-z0-9._-]+$ ]]; }
 
 # Clientes (tty) da sessão: os navegadores que estão vendo essa sessão agora.
