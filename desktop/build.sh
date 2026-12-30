@@ -19,6 +19,11 @@ PREPARA='export PATH=$HOME/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:$PATH'
 modo=${1:-}
 [ "$modo" = "--testar" ] || [ "$modo" = "--mac" ] || { echo "uso: $0 --testar | --mac"; exit 2; }
 
+# Centro local do Mac (29/12/2026): o app leva dentro os mesmos host/, PWA e omega do OmegaShell web (centro/recursos,
+# gerado aqui a partir das fontes do awlsrv; fora do git).
+echo "▶ juntando os recursos do centro local"
+"$AQUI/centro/juntar.sh"
+
 echo "▶ enviando o código para $MAC"
 ssh "$MAC" "rm -rf $REMOTO && mkdir -p $REMOTO"
 tar -C "$AQUI" --exclude=src-tauri/target --exclude=src-tauri/gen -cf - . | ssh "$MAC" "tar -C $REMOTO -xf -"

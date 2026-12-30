@@ -7,6 +7,7 @@
 #   omega-auditoria configurar --ssh <alias> [comando]              manda o SQL por ssh para outra máquina que já tem banco
 #                                                                   (comando = como chamar o omega-auditoria lá, ex.: runuser -u dono -- omega-auditoria)
 #   omega-auditoria registrar <script> <estado>                     (chamado pelo cabeçalho dos ~/sh, em segundo plano)
+#   omega-auditoria enviar                                          manda ao banco o que ficou na fila local (cron, 1x/min)
 #   omega-auditoria aplicar                                         lê SQL no stdin e aplica (o lado do banco do modo --ssh)
 #   omega-auditoria status                                          chave=valor: configurado, banco, execucoes, retencao…
 #   omega-auditoria reter <dias>                                    retenção em dias (0 = guardar para sempre)
@@ -17,6 +18,10 @@
 #   omega-auditoria ver <id>                                        título e saída (sem segredos) de uma execução
 #   omega-auditoria zip [dias]                                      ZIP com o log de cada execução + execucoes.csv em ~/sh/exportar (0 = tudo; padrão 7)
 # Config: ~/.config/omega/auditoria.conf (600) e auditoria.pgpass (600, a senha). Fila local se o banco estiver fora do ar.
+# Fila (29/12/2026, pedido do dono: "gravar temporariamente local e depois enviar pro servidor"): cada execução que
+# não chegou ao banco fica em ~/.config/omega/auditoria-fila/<epoch>-<pid>-<script>.sql (700/600, já sem segredos) e
+# vai pelo `enviar`, que o cron chama a cada minuto e o `registrar` chama depois de gravar. Reenviar não duplica: o
+# insert é "on conflict do nothing" no índice único (servidor, script, início).
 set -uo pipefail
 
 CFG=${OMEGA_CFG:-$HOME/.config/omega}
@@ -71,10 +76,20 @@ SQL
 # Dollar-quoting com marca que não aparece no texto.
 dq() { local m=a$RANDOM$RANDOM; while grep -qF "\$$m\$" "$1"; do m=a$RANDOM$RANDOM; done; printf '$%s$' "$m"; cat "$1"; printf '$%s$' "$m"; }
 
+# O banco é UTF-8 e recusa o registro inteiro por um byte inválido (saída de Windows em cp850/cp1252, 21/12/2026:
+# pdv-pinpad-logo no bf). Troca o que não for UTF-8 por "?" no próprio arquivo.
+utf8() {
+  python3 -c 'import sys
+p = sys.argv[1]; b = open(p, "rb").read()
+try: b.decode("utf-8")
+except UnicodeDecodeError: open(p, "w", encoding="utf-8").write(b.decode("utf-8", "replace").replace("\ufffd", "?"))' "$1" 2>/dev/null || true
+}
+
 # Copia $1 para um temporário, tira NUL e segredos (redigir.py) e escreve o caminho em $2 (nome da variável).
 redigido() {
   local origem=$1 t; t=$(mktemp "${TMPDIR:-/tmp}/omega-aud.XXXXXX"); TMPS+=("$t"); chmod 600 "$t"
   if [[ -f $origem ]]; then tail -c 300000 "$origem" | tr -d '\000' > "$t"; fi
+  utf8 "$t"
   python3 "$REDIGIR" "$t" >/dev/null 2>&1 || { : > "$t"; echo "(saída omitida: a redação de segredos falhou)" > "$t"; }
   printf '%s' "$t"
 }
@@ -129,13 +144,44 @@ cmd_registrar() {
       dq "$t_scr"; printf ') on conflict do nothing;\n'
     fi
   } > "$sql"
-  if ! sink < "$sql" 2>/dev/null; then       # banco fora do ar: fica na fila e vai na próxima execução
-    mkdir -p "$FILA"; chmod 700 "$FILA"; cp "$sql" "$FILA/$(date +%s)-$nome.sql"; chmod 600 "$FILA/$(date +%s)-$nome.sql" 2>/dev/null
+  if ! sink < "$sql" 2>/dev/null; then       # banco fora do ar: fica na fila e vai pelo enviar quando ele voltar
+    local na_fila
+    mkdir -p "$FILA"; chmod 700 "$FILA"
+    na_fila=$FILA/$fim-$$-$nome.sql
+    ( umask 077; cp "$sql" "$na_fila.tmp" && mv -f "$na_fila.tmp" "$na_fila" )
     exit 0
   fi
-  local f; for f in "$FILA"/*.sql; do [[ -f $f ]] && sink < "$f" 2>/dev/null && command rm -f -- "$f"; done
+  cmd_enviar >/dev/null 2>&1
   cmd_limpar_diario
 }
+
+# Manda a fila ao banco, do mais velho ao mais novo. Para no primeiro que falhar (banco ainda fora do ar: os outros
+# só esperariam o mesmo tempo limite). Um enviar por vez (lock na própria pasta da fila).
+cmd_enviar() {
+  local f n=0 resto rec=
+  [[ -d $FILA ]] || return 0
+  compgen -G "$FILA/*.sql" >/dev/null || return 0
+  le_conf || return 0
+  exec 8>"$FILA/.enviando"
+  flock -n 8 || return 0
+  # Nomes começam pelo epoch: a ordem do glob já é a do tempo.
+  for f in "$FILA"/*.sql; do
+    [[ -f $f && ! -L $f ]] || continue
+    if ! sink < "$f" 2>/dev/null; then
+      # Banco fora: para e tenta no próximo minuto. Banco no ar: o problema é o arquivo. Conserta o UTF-8 e tenta
+      # uma vez; se ainda for recusado, separa em recusados/ para não travar a fila (29/12/2026).
+      consulta "select 1" >/dev/null 2>&1 || break
+      utf8 "$f"
+      if ! sink < "$f" 2>/dev/null; then
+        mkdir -p -m 700 "$FILA/recusados"; command mv -f -- "$f" "$FILA/recusados/"; rec=$((rec + 1)); continue
+      fi
+    fi
+    command rm -f -- "$f"; n=$((n + 1))
+  done
+  resto=$(fila_n)
+  echo "enviados=$n fila=$resto${rec:+ recusados=$rec (em $FILA/recusados)}"
+}
+fila_n() { find "$FILA" -maxdepth 1 -name '*.sql' 2>/dev/null | wc -l | tr -d ' '; }
 
 cmd_aplicar() { le_conf || exit 1; sink; }
 cmd_consultar() { le_conf || exit 1; local s; s=$(cat); consulta "$s"; }
@@ -145,9 +191,9 @@ retencao() { local d; d=$(consulta "select valor from config where chave='retenc
 cmd_status() {
   local n ult dias fila
   if ! le_conf; then echo "configurado=nao"; return 0; fi
-  n=$(consulta "select count(*) from execucoes" 2>/dev/null) || { echo "configurado=sim"; echo "banco=${C[AUD_HOST]:-ssh:${C[AUD_SSH]:-}}"; echo "erro=banco fora do ar"; return 0; }
+  n=$(consulta "select count(*) from execucoes" 2>/dev/null) || { echo "configurado=sim"; echo "banco=${C[AUD_HOST]:-ssh:${C[AUD_SSH]:-}}"; echo "erro=banco fora do ar"; echo "fila=$(fila_n)"; return 0; }
   ult=$(consulta "select coalesce(to_char(max(fim) at time zone 'America/Sao_Paulo','DD/MM HH24:MI'),'-') from execucoes")
-  dias=$(retencao); fila=$(find "$FILA" -name '*.sql' 2>/dev/null | wc -l)
+  dias=$(retencao); fila=$(fila_n)
   echo "configurado=sim"
   [[ ${C[MODO]} == ssh ]] && echo "banco=ssh:${C[AUD_SSH]}" || echo "banco=${C[AUD_HOST]}:${C[AUD_PORTA]}/${C[AUD_BANCO]}"
   echo "execucoes=$n"; echo "ultima=$ult"; echo "retencao=$dias"; echo "fila=$fila"
@@ -282,6 +328,7 @@ acao=${1:-}; shift || true
 case $acao in
   configurar) cmd_configurar "$@" ;;
   registrar) cmd_registrar "$@" ;;
+  enviar) cmd_enviar ;;
   aplicar) cmd_aplicar ;;
   consultar) cmd_consultar ;;
   status) cmd_status ;;
@@ -292,5 +339,5 @@ case $acao in
   listar) cmd_listar "$@" ;;
   ver) cmd_ver "$@" ;;
   zip) cmd_zip "$@" ;;
-  *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,/^set -uo pipefail/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;
 esac

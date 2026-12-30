@@ -12,6 +12,12 @@
     .erro { display: none; }
     .sem-rede .erro { display: block; }
     .sem-rede .carregando { display: none; }
+    .local-erro { display: none; }
+    .com-erro .local-erro { display: block; }
+    .com-erro .carregando, .com-erro .erro { display: none; }
+    code { background: #1b1b2b; padding: 2px 6px; border-radius: 6px; color: #ece6f5; font-size: 13px; }
+    .botoes { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin-top: 14px; }
+    button.sec { background: #2a2a3d; }
     button { background: #7c4dff; color: #fff; border: 0; border-radius: 10px; padding: 10px 22px; font-size: 15px; cursor: pointer; }
     button:hover { background: #9370ff; }
     .ponto { display: inline-block; width: 8px; height: 8px; margin: 0 3px; border-radius: 50%; background: #d0b3ff; animation: pisca 1.2s infinite; }
@@ -24,10 +30,21 @@
     Página local do app (desktop/fallback): a primeira coisa que a janela mostra. Confere se o OmegaShell responde e só
     então abre omegashell.astralwavelabel.com. Sem rede, explica e tenta de novo sozinha, no lugar da página de erro do
     navegador embutido. O OmegaShell não funciona sem rede: as sessões rodam nos servidores.
+    No Mac (29/12/2026) a janela abre com #local: o app está subindo o centro local (centro.rs) e leva a janela a ele.
+    Se o centro não sobe, o app volta aqui com #erro=<motivo>: a página mostra e oferece o OmegaShell web.
   -->
   <main id="tela">
     <img src="logo.png" alt="OmegaShell">
     <div class="carregando"><span class="ponto"></span><span class="ponto"></span><span class="ponto"></span></div>
+    <div class="local-erro">
+      <p><strong>O OmegaShell local (deste Mac) não abriu.</strong></p>
+      <p id="motivo"></p>
+      <p>No modo local cada servidor é uma conexão própria: um servidor fora do ar não derruba os outros.
+         O OmegaShell web passa pelo awlsrv.</p>
+      <div class="botoes">
+        <button id="usar-web" type="button">Usar o OmegaShell web</button>
+      </div>
+    </div>
     <div class="erro">
       <p><strong>Sem conexão com o OmegaShell.</strong></p>
       <p>Confira a internet deste Mac. O app tenta de novo sozinho a cada 10 segundos.</p>
@@ -56,7 +73,22 @@
     }
 
     document.getElementById('tentar').addEventListener('click', tentar);
-    tentar();
+    document.getElementById('usar-web').addEventListener('click', function () { tela.classList.remove('com-erro'); tentar(); });
+
+    // #local: o app está abrindo o centro deste Mac (ele navega sozinho); #erro=…: não abriu; sem âncora: o web.
+    // A troca de #local para #erro=… não recarrega a página: o hashchange lê de novo.
+    function conforme() {
+      var ancora = location.hash.slice(1);
+      if (ancora.indexOf('erro=') === 0) {
+        clearTimeout(espera);
+        document.getElementById('motivo').textContent = decodeURIComponent(ancora.slice(5).replace(/\+/g, ' '));
+        tela.classList.add('com-erro');
+      } else if (ancora !== 'local') {
+        tentar();
+      }
+    }
+    window.addEventListener('hashchange', conforme);
+    conforme();
   </script>
 </body>
 </html>

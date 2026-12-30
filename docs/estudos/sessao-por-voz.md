@@ -6,8 +6,9 @@
 > *"quero que seja possível selecionar a voz dele. Eu não gosto muito dessa voz aqui do Telegram"*
 > (a voz atual é o Piper `pt_BR-cadu-medium`).
 
-Documento de arquitetura e decisão. Fase **v1 (push-to-talk)** é a implementada; a **v2 (conversa
-contínua)** fica aqui planejada e **não** implementada.
+Documento de arquitetura e decisão. **v1 (segurar para falar)** no ar desde 28/12/2026; **v2
+(resposta falada em streaming por frase + conversa contínua com VAD e interrupção)** implementada e
+publicada no mesmo dia — §5.
 
 ---
 
@@ -200,30 +201,131 @@ de modelo novo residente.
 
 ---
 
-## 5. Fase v2 — conversa contínua (planejada, NÃO implementada)
+## 5. Fase v2 — streaming por frase + mãos livres (IMPLEMENTADA em 28/12/2026)
 
-Objetivo: falar sem segurar botão, com o agente detectando fim de fala (VAD) e podendo ser
-interrompido no meio da resposta (*barge-in*).
+Objetivo: falar sem segurar botão, ouvir a resposta começar antes de ela terminar de ser escrita, e
+poder interromper no meio (*barge-in*). A ordem seguiu a recomendação escrita na própria v1 —
+**streaming primeiro, VAD depois**: falar só depois de 7–23 s de silêncio continua ruim com ou sem VAD.
 
-**Pipecat (`pipecat-ai/pipecat`) — avaliado pela skill `avaliacao-de-ferramenta-externa`:**
+**Pipecat continua de fora** (avaliado na v1 pela skill `avaliacao-de-ferramenta-externa`): traria
+`torch` para o Silero VAD, um transporte WebRTC com STUN/TURN — perímetro novo — e um processo
+residente, que quebra o modelo "um turno, um `hermes chat`". O caminho barato previsto lá era
+**VAD no navegador**, e foi o que se fez: **zero dependência nova no servidor, zero mudança de
+perímetro**.
 
-- *Serve para quê:* orquestra exatamente este pipeline (VAD Silero → STT → LLM → TTS → player) com
-  barge-in pronto e transporte WebRTC. É a ferramenta certa para o problema certo.
-- *Custo real:* Python 3.10+ com `torch` para o Silero VAD, um transporte WebRTC
-  (Daly/LiveKit/`SmallWebRTCTransport`) e um **processo residente** — quebra o modelo "um turno, um
-  `hermes chat`". O Hermes entraria como *custom LLM service*, o que obriga a manter um adaptador
-  entre o Pipecat e o `stream-json` do Hermes.
-- *Risco:* dependência pesada e em evolução rápida no caminho de uma superfície autenticada; WebRTC
-  abre negociação de mídia (STUN/TURN) que hoje não existe no perímetro.
-- **Veredito:** não entra na v1. Para a v2 o caminho barato é **WebSocket + VAD no navegador**
-  (`AudioWorklet` com energia + zero-crossing, ou o Silero em WASM): 0 dependência nova no servidor,
-  0 mudança de perímetro (o WebSocket passa pelo mesmo `auth_request`), e resolve 80% do pedido
-  (não precisar segurar o botão). Pipecat só se o dono quiser barge-in com voz realmente natural e
-  aceitar o processo residente.
-- Pré-requisito real da v2, independente de ferramenta: **resposta em streaming**. Falar só depois
-  de 7–23 s de silêncio continua ruim com ou sem VAD. Isso quer dizer consumir os eventos `text` do
-  `--format stream-json` por frase e mandar cada frase ao `/stream` do Piper (que já existe e
-  entrega o 1º chunk em ~200 ms). **Esse** é o próximo passo de maior retorno — maior que o VAD.
+### 5.1 Resposta em streaming por frase
+
+```
+POST /_cs/voz/turno-stream        (mesmo location, mesmo auth_request, mesmo socket unix)
+ ← HTTP/1.1 200, Transfer-Encoding: chunked, Content-Type: application/x-ndjson
+   {"t":"inicio"}                      ← sai em ~2 ms, ANTES do ASR
+   {"t":"dito","texto":"..."}          ← o que o whisper entendeu
+   {"t":"texto","i":1,"texto":"..."}   ← uma frase, assim que o Hermes a termina
+   {"t":"fala","i":1,"audio":"data:audio/wav;base64,..."}   ← a MESMA frase, já falada
+   {"t":"ping"}                        ← a cada 5 s quando não há nada a dizer
+   {"t":"fim","texto":"<resposta consolidada>","ms":…}
+```
+
+O backend lê o `--format stream-json` do `hermes chat -c` com `Popen` **conforme chega** (medido: os
+eventos `text` saem a cada 50–100 ms, não em bloco no fim), corta por frase, sintetiza frase a frase no
+Piper e empurra. São três atores por turno: **leitor** (stream-json → frases), **falador** (frase → WAV,
+um de cada vez, para chegarem na ordem) e o **gerador**, que escreve na conexão.
+
+**Por que NDJSON sobre HTTP chunked, e não WebSocket nem SSE.** O WebSocket obrigaria a falar o
+protocolo de quadros na mão (o backend é `http.server` da biblioteca padrão) e a abrir um `location`
+novo com `Upgrade` — superfície nova numa rota autenticada, exatamente o que a v1 evitou. O SSE
+acrescenta um formato de texto só para reempacotar JSON que já é JSON. O NDJSON reaproveita o
+`location /_cs/voz/` que já existe, com o mesmo `auth_request`. **Atrás da Cloudflare funciona** porque
+(a) o primeiro byte sai em milissegundos — o corte de ~100 s dela conta o PRIMEIRO byte, não o último —
+e (b) `application/x-ndjson` não está na lista de tipos que ela comprime, e compressão é o que costuma
+bufferizar. Do lado do nginx foram duas linhas no mesmo `location`: `proxy_buffering off` e `gzip off`.
+Sem elas o NDJSON chega inteiro de uma vez e o ganho some **sem nenhum erro aparecer**.
+
+**Timeouts, agora em acordo:**
+
+| Camada | v1 | v2 | Porquê |
+|---|---|---|---|
+| Cloudflare | cortava em ~100 s esperando o 1º byte | deixou de pesar | o 1º byte sai antes do ASR |
+| `proxy_read_timeout` | 240 s | 240 s | é a janela ENTRE eventos, e há `ping` de 5 s |
+| 1º texto do Hermes | — | **`TIMEOUT_PRIMEIRO` 90 s** | se ele não escreveu nada em 90 s, algo quebrou |
+| turno inteiro | `TIMEOUT_HERMES` 90 s | **`TIMEOUT_TURNO` 240 s** | com streaming, resposta longa deixou de ser sintoma |
+
+A rota antiga `/turno` continua existindo, com os 90 s de sempre: é o caminho de recuo para navegador
+sem `response.body` (Safari antigo) e não foi tocada.
+
+**Cancelamento.** Fechar a conexão (interromper, sair da tela, perder a rede) tem de matar o `hermes` e
+devolver a vaga — senão a GPU segue trabalhando para ninguém. Duas sondas: o `ping` de 5 s (escrever em
+socket fechado estoura) e uma **sonda `MSG_PEEK` em thread paralela**, que derruba a detecção para menos
+de 1 s. O filho nasce com `start_new_session=True` e morre por **`killpg`** — `proc.kill()` sozinho
+deixaria neto (ferramenta, shell) rodando na placa.
+
+### 5.2 Mãos livres (VAD no navegador) e interrupção
+
+**`AnalyserNode`** com `getByteTimeDomainData` (existe em todo navegador com Web Audio; o `Float` só a
+partir do Safari 14.1).
+
+| Parâmetro | Valor | Porquê |
+|---|---|---|
+| quadro | 50 ms (`setInterval`) | `requestAnimationFrame` é congelado em segundo plano |
+| início de fala | RMS > máx(ruído×3; 0,012) por 3 quadros | 150 ms evita porta batendo |
+| fim de fala | RMS < máx(ruído×1,8; 0,008) por **1,0 s** | histerese: sair exige menos energia que entrar |
+| fala mínima | 400 ms | tosse não vira turno |
+| **interromper** | RMS > máx(ruído×6; **0,06**) por 5 quadros | o eco do alto-falante não pode cancelar sozinho |
+| piso de ruído | média móvel 0,92/0,08, **congelada enquanto fala** | sem isso a própria fala sobe o chão e o VAD fica surdo |
+
+**Não ouvir a si mesmo** tem duas camadas: `echoCancellation: true` no `getUserMedia` e — a que de fato
+vale — **o gravador é parado enquanto ele fala**; durante a resposta o microfone só serve para
+interromper, com o limiar 6×. O gravador contínuo é **reciclado a cada 2,5 s de silêncio**: sem isso o
+turno levaria minutos de nada ao whisper (e não dá para guardar só o último pedaço — num `webm` do
+`MediaRecorder` os blocos posteriores não são decodificáveis sem o primeiro).
+
+**Interrupção** vale por voz ou por toque (no botão ✋ ou em qualquer ponto da conversa). Ela para o
+áudio na hora, **aborta o `fetch`** (o que mata o `hermes` no servidor) e volta a ouvir. Quem
+interrompeu falando já está no meio da frase: a gravação começa dali, perdendo o quarto de segundo que o
+detector levou para ter certeza — é o preço de não gravar enquanto o alto-falante toca.
+
+**Saída de áudio em Web Audio, não `<audio>`.** As frases chegam uma a uma e precisam tocar coladas: com
+um elemento por frase há buraco audível na troca e não dá para parar no mesmo instante — e parar no
+mesmo instante é o que a interrupção exige. Cada frase é agendada em `proximoInicio`, que é o fim exato
+da anterior. A decodificação é assíncrona, então há uma **corrente de promessas** (ordem: sem ela a
+frase 3, curta, tocaria antes da 2, longa) e um **contador de geração** (frase em decodificação quando a
+interrupção chega não pode tocar depois de tudo parar).
+
+**iOS.** O `AudioContext` nasce/retoma dentro do gesto do dedo (`destrava()` no primeiro `pointerdown`,
+na troca de modo e na amostra). Ao abrir a tela o modo volta a "segurar para falar" mesmo que o contínuo
+estivesse ligado: contínuo precisa de microfone, que precisa de gesto.
+
+### 5.3 Turno fantasma: o filtro que o modo contínuo exigiu
+
+O whisper **não devolve string vazia em silêncio** — ele alucina a legenda com que foi treinado. Na v1
+isso quase não aparecia porque o dono segurava o botão; no modo mãos-livres um ruído de 0,9 s vira turno
+fantasma: o agente responde ao nada, fala sozinho, e o VAD ouve a própria resposta. `e_ruido()` corta
+"Legendas pela comunidade Amara.org", "Obrigado.", "Tchau.", reticências, enchimento ("hum", "ahn") e
+repetição da mesma palavra — nos **dois** caminhos (`/turno` e `/turno-stream`). O que **não** entra na
+lista: "sim", "não", "pode", "para". São respostas legítimas a uma pergunta do agente, e engoli-las
+seria pior que um turno fantasma.
+
+### 5.4 Latência medida (não prometida)
+
+Mesma pergunta, mesma voz Piper, sessão nova nos dois casos:
+
+| Caminho | 1º som | Total |
+|---|---|---|
+| **v1** `/turno`, pelo socket | **20,8 s** | 20,8 s |
+| **v2** `/turno-stream`, pelo socket | **10,6 s** | 16,4 s |
+| **v2** pelo caminho completo nginx → socket (imagem real) | **10,3 s** | 14,3 s |
+
+**Metade do tempo até a primeira palavra.** O ganho cresce com o tamanho da resposta, e cresce mais
+ainda quando o Hermes vai ao servidor: ele costuma anunciar o que vai fazer antes de ir. O que o
+streaming **não** conserta é o arranque de ~2 s do `hermes chat` nem os ~5 s do modelo até o primeiro
+token — isso é o cérebro, não a tubulação, e continua sendo o próximo alvo.
+
+### 5.5 O que continua valendo da v1
+
+Perímetro inteiro: socket unix 0600 sem porta TCP, `auth_request` do LoginHUB com 2FA, 401 em JSON,
+`X-Voz-Sub` posto pelo nginx, env do filho montado à mão (sem a chave do VoiceStudio), `-Q` (ação de
+risco é **negada**, não confirmada), confirmação só por toque, `Semaphore(2)`, tetos de 8 MB e 120 s,
+conversa ociosa de 30 min, seletor de voz com amostra, e trilha com conta e IP **sem o que foi dito**.
 
 ---
 
@@ -243,7 +345,11 @@ interrompido no meio da resposta (*barge-in*).
 | `MediaRecorder` sem `audio/webm` no Safari | o backend aceita `mp4`/`ogg`/`wav`; o whisper lê todos via ffmpeg |
 | ASR transcrever errado e o agente agir | confirmação de risco só por toque ✅/✖, nunca por voz |
 | Turnos empilhando e derrubando a GPU | lock de um turno por sessão + teto de 120 s de áudio |
-| `hermes` travar e segurar a conexão | timeout de **90 s** no turno (abaixo dos ~100 s em que a Cloudflare corta com 524), com erro em português na tela |
+| `hermes` travar e segurar a conexão | v1: 90 s no turno. v2: 90 s até o **1º texto** e 240 s no turno inteiro — o 1º byte sai antes do ASR, então a Cloudflare não corta mais, e o `ping` de 5 s segura a conexão |
+| Navegador sumir no meio e deixar o `hermes` na GPU | sonda `MSG_PEEK` (<1 s) + `ping`; o filho nasce em sessão própria e morre por `killpg`; a vaga volta no `finally` |
+| Modo contínuo responder ao próprio alto-falante | não se grava enquanto ele fala; `echoCancellation`; interromper exige 6× o ruído de fundo |
+| Ruído de 1 s virar turno fantasma | `e_ruido()` corta as alucinações típicas do whisper em silêncio, nos dois caminhos |
+| nginx ou CDN bufferizarem o NDJSON e matarem o ganho **sem erro** | `proxy_buffering off` + `gzip off` no location, `X-Accel-Buffering: no` do backend, tipo `application/x-ndjson` (a Cloudflare não comprime) — e a prova é medir o instante de cada evento, não só o total |
 | Sessão de voz crescer sem fim no contexto | botão "↺ Nova conversa" troca o nome da sessão do `-c` |
 | Turnos paralelos derrubando a GPU | `Semaphore(2)` global no backend → 429 |
 | OOM matando o `hermes` no meio do turno | `MemoryMax=8G` na unit (2 G matava turno legítimo que compila) |
@@ -287,6 +393,37 @@ uid batendo dos dois lados, `@voz_sem_sessao` em JSON, `Cookie ""` no proxy e o 
   streaming por frase; não entrar com Pipecat/WebRTC (STUN/TURN é perímetro novo); não abrir porta
   "só em loopback" de novo; não aceitar confirmação de ação de risco por voz.
 
+### Revisão da v2 (28/12/2026, duas rodadas)
+
+A primeira rodada estourou o tempo dos dois conselheiros, mas rendeu quatro achados **provados em
+execução**; a segunda conferiu os consertos e achou mais. Tudo abaixo foi corrigido **antes** do deploy.
+
+| # | Quem | O quê | Conserto |
+|---|---|---|---|
+| 1 | 🛡️ SEC (ALTA) | Com o ✅/✖ na tela o modo mãos-livres **religava o VAD**, e um "pode sim" falado (ou alucinado pelo whisper, que de propósito não filtra "sim"/"pode") entrava como turno e valia como consentimento | `aguardandoConfirma` desarma o microfone e volta para "segurar para falar" até alguém **tocar**; a tela passou a dizer "responda tocando — por voz não vale" |
+| 2 | 🧭 TL (ALTO) | `TIMEOUT_TURNO`/`TIMEOUT_PRIMEIRO` só eram conferidos dentro do `except queue.Empty`: **agente que escreve a cada <5 s nunca era cortado** (provado: 12 s de turno com teto de 3 s) | teto conferido em toda volta do laço — reprovado: 3,1 s com teto de 3 s |
+| 3 | 🧭 TL (ALTO) | `_transcreve_com_ping` tinha `while True` **sem prazo**: whisper que responde em gotas pingaria para sempre, com a vaga e a trava presas | prazo total `TIMEOUT_ASR + 10` |
+| 4 | 🧭 TL (ALTO) | O corte por frase **retalhava bloco de código**: `(?<=\S)[:;]` casa cada dois-pontos, e `image: python:3.12-alpine` virava três falas — o agente lia caminho de arquivo em voz alta | `dentro_de_bloco()` não corta dentro de ``` aberta e `limpa_fala` troca o bloco por "um bloco de código"; teste de unidade cobre bloco, tabela, lista e versão |
+| 5 | 🧭 TL (ALTO) | iOS suspende `AudioContext` e congela o VAD ao bloquear a tela: o contínuo ficava **mudo sem erro** | `visibilitychange` aborta o turno, volta para "segurar para falar" e **diz isso na tela** |
+| 6 | 🛡️ SEC (ALTA) | Um **container de teste** estava de pé com o socket montado e porta publicada, usando uma conf que autorizava tudo — o bypass do LoginHUB da v1 renascido como artefato de teste | containers parados **e removidos**, `nginx-teste.conf` apagado do disco, `127.0.0.1:18080` responde `000` |
+| 7 | 🛡️ SEC + 🧭 TL (MÉDIA) | Os tetos **somavam**: 120 s de ASR + 240 s de turno = ~6 min com a vaga presa, e só há 2 vagas | o prazo do turno nasce no início do **pedido** (`nascido_em`), não no fim do ASR |
+| 8 | 🛡️ SEC + 🧭 TL (MÉDIA) | 30 s de prazo de escrita derrubaria turno legítimo em 4G ruim (um evento de fala passa de 0,5 MB) | `VOZ_TIMEOUT_ESCRITA` 30 → **60 s** |
+| 9 | 🧭 TL (MÉDIO) | `visto["texto"]` só virava `True` no corte da 1ª frase: quem escreve devagar e sem pontuação levava "demorou demais para responder" com texto já na tela | marca `escreveu` no primeiro pedaço de texto |
+| 10 | 🛡️ SEC (MÉDIA) | O log imprimia 300 chars do stderr do `hermes`, que num traceback carrega trecho do prompt — **conteúdo de conversa no journal** | só o código de saída e a primeira linha (160 chars) |
+| 11 | 🧭 TL (MÉDIO) | `echoCancellation` do iOS **não** cancela áudio tocado por Web Audio: no viva-voz ele se interromperia sozinho | carência de 700 ms depois do início **real** de cada frase (o toque na tela nunca tem carência) |
+| 12 | 🧭 TL (MÉDIO) | Separador de tabela e marcador de lista viravam fala | `-{2,}` removido e `re.M` no marcador |
+| 13 | 🛡️ SEC (BAIXA) | A sonda de desconexão dava `break` sem avisar quando sobrava byte, deixando o cancelamento só com o ping de 5 s | sai da sonda sem desligar o cancelamento |
+| 14 | 🛡️ SEC (BAIXA) | `_travas` nunca era limpo e o id da conversa é escolhido pelo cliente: um `Lock` por id, para sempre | `solta_trava()` apaga a chave quando ninguém a usa |
+| 15 | 🛡️ SEC (BAIXA) | A pergunta transcrita ia para `/tmp`, que o host inteiro lê, e sobreviveria a um SIGKILL | vai para `…/awl-voz-omega/perguntas`, 0700 |
+| 16 | 🛡️ SEC (BAIXA) | Fechar a tela deixava a conversa escrita no DOM (telefone destravado na mão de outro) | `fecha()` limpa a tela; o contexto no servidor continua |
+| 17 | 🧭 TL (BAIXO) | Corpo de requisição arrastado prenderia a thread | `Handler.timeout = 60` |
+| — | achado no próprio teste | Interromper falando às vezes voltava **429 "ainda estou respondendo"**: o servidor leva ~1 s para soltar a trava, e a fala do dono ia para o lixo | uma repescagem automática 1,2 s depois |
+
+**Fora do escopo desta rodada, anotado para a v3** (nenhum é bloqueio): Screen Wake Lock enquanto o
+contínuo estiver ligado; testar a PWA **instalada** no iPhone (permissão de microfone por sessão é
+diferente da aba); enchimento de ~2 KB no evento `inicio` se o Safari atrasar a liberação do stream;
+e áudio comprimido no lugar de WAV em base64, que hoje é o que mais pesa no 4G.
+
 ## 10. Provas (medidas, não prometidas)
 
 | O que | Resultado |
@@ -297,6 +434,20 @@ uid batendo dos dois lados, `@voz_sem_sessao` em JSON, `Cookie ""` no proxy e o 
 | `/vozes`, `/turno`, `/texto` **sem sessão**, em produção | **401** com `content-type: application/json` |
 | Terminal (`/`) sem sessão | **302 → /entrar** (inalterado) |
 | O bypass do SEC, depois do conserto | `HTTP=000` (não há porta) |
+| **v2** · 1º som: v1 contra v2, mesma pergunta, pelo socket | **20,8 s → 10,6 s** (total 20,8 s → 16,4 s) |
+| **v2** · turno em streaming pelo **nginx → socket** (imagem real, container de teste) | 1º byte **0,001 s**, 1º som **10,3 s**, total 14,3 s |
+| **v2** · cancelar no meio libera a vaga | 3 cancelamentos seguidos e o 4º turno ainda responde 200; log marca `CANCELADO` ~1,4 s depois de fechar |
+| **v2** · cancelar no meio mata o filho | cgroup do serviço volta a `Tasks=1`; nenhum `hermes chat … Voz OmegaShell` sobrevivendo |
+| **v2** · VAD manda o turno sozinho (Chromium headless, microfone falso) | fala detectada em **0,76 s**, turno enviado em **3,94 s** (2,9 s de fala + 1 s de silêncio), resposta real do servidor |
+| **v2** · interrupção por **voz**, sem nenhum clique | `falando` (13,2 s) → `gravando` (15,8 s) → novo turno → *"Ok, parei."* |
+| **v2** · interrupção por **toque** na conversa | `falando` → `ouvindo` |
+| **v2** · 390 px e 1440 px, tela de voz com conversa | `scrollWidth = innerWidth`, **0 elementos cortados** nos dois |
+| **v2** · alvos de toque | falar 76 px, modo 44 px, voz 46 px, ▶ 46 px, ✕ 46 px, ↺ 44 px (HIG) |
+| **v2** · `node --check voz.js` e `nginx -t` na imagem nova | ok |
+| **v2** · teto do turno vale com agente tagarela (achado 2 do Conselho) | `hermes` falso escrevendo a cada 0,5 s: 12,1 s sem corte **antes**, 3,1 s com teto de 3 s **depois** |
+| **v2** · cliente que não lê não prende a vaga (achado 3/8) | dois clientes mudos: 429 aos 10/20/30 s, vaga de volta aos **46,7 s** |
+| **v2** · corte por frase com bloco de código, tabela, lista e versão | teste de unidade: bloco vira "um bloco de código", separador e marcador somem, `1.5 GB`/`5.2.1` não cortam |
+| **v2** · barge-in por **voz** depois da carência de 700 ms | `falando` 13,6 s → `gravando` 15,8 s → *"Parei."* |
 | Largura em 390 px (Sessões e Voz) | `scrollWidth 390 = innerWidth`, 0 elementos cortados |
 | Desktop 1440 px | idem, sem regressão |
 | Alvos de toque no celular | botão de falar 76 px, seletor 46 px, ▶ 46 px, ⌨️/🎙️ 44 px (HIG) |
@@ -312,3 +463,10 @@ uid batendo dos dois lados, `@voz_sem_sessao` em JSON, `Cookie ""` no proxy e o 
    as rotas `/_cs/voz/*` passam a devolver 502 e o botão ＋ continua abrindo o terminal.
 4. O código da PWA é só aditivo (um arquivo novo + um painel no ＋): reverter o `sessoes.js` devolve
    o comportamento anterior do botão.
+5. **v2:** cópia fiel dos três arquivos da v1 em
+   `/home/awlsrv/.local/share/awl-voz-omega/v1-backup/{servidor.py.v1,voz.js.v1,nginx.conf.v1}`.
+   Voltar o backend sem mexer na PWA: copiar o `servidor.py.v1` por cima e
+   `systemctl --user restart awl-voz-omega` — as rotas `/turno-stream` somem e o `voz.js` da v2 passa a
+   receber 404; por isso, se voltar o backend, volte também a imagem.
+6. **v2:** tag da imagem antes do deploy —
+   `astralwavelabel-astralwave_omegashell:rollback-voz-v2-20261228`.
