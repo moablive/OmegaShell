@@ -52,7 +52,8 @@
   window.csTic = tic;
   document.addEventListener('click', function (e) {
     var el = e.target && e.target.closest && e.target.closest(SOM_ALVO);
-    if (el && !el.matches(SOM_MUDO)) tic();
+    // só toque/clique de verdade (detail 0 = Enter/Espaço num botão focado ou click() de programa: sem som)
+    if (el && e.detail > 0 && !el.matches(SOM_MUDO)) tic();
   }, true);
 
   // A tela de Sessões (sessoes.js) entra por aqui: o sub_filter do nginx.conf já está no limite de tamanho.
