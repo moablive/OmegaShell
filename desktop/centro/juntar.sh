@@ -21,6 +21,16 @@ rm -rf "$R"; mkdir -p "$R/host" "$R/pwa" "$R/omega" "$R/mac"
 cp "$CS/host/"*.sh "$CS/host/tmux.conf" "$R/host/"
 # PWA sem o service worker (no app local ele só guardaria página velha) e sem os geradores de ícone/logo.
 ( cd "$CS/pwa" && tar --exclude='gerar-*.sh' --exclude='sw.js' --exclude='LEIA-ME.txt' -cf - . ) | tar -C "$R/pwa" -xf -
+# Telas em Vue (cloudshell/telas, 30/12/2026): compiladas aqui, numa pasta temporária, no mesmo sessoes.js que o
+# Dockerfile da web gera. O Mac continua sem precisar de node.
+if [[ -f $CS/telas/package.json ]]; then
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  tar -C "$CS/telas" --exclude=node_modules --exclude=dist -cf - . | tar -C "$tmp" -xf -
+  ( cd "$tmp" && npm ci --no-audit --no-fund --silent && npm run --silent build >&2 )
+  cp "$tmp/dist/sessoes.js" "$R/pwa/sessoes.js"
+  cp "$tmp/dist/botoes.js" "$R/pwa/botoes.js"   # o painel de botões do ⌥ Tab (etapa 2, 30/12/2026)
+fi
+[[ -s $R/pwa/sessoes.js && -s $R/pwa/botoes.js ]] || { echo "falta o sessoes.js ou o botoes.js (telas/)" >&2; exit 1; }
 cp "$OM/omega" "$R/omega/omega"
 cp "$AQUI/mac/"*.sh "$R/mac/"
 
